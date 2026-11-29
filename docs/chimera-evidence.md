@@ -353,29 +353,36 @@ Release v0.16.0 vs the classification fixes (assembly: an internal exon is
 `te_exonized` only when its TE adds non-annotated sequence, otherwise
 `annotated_internal_exon_embedded_te`; TE overlap of internal/last exons
 without the breakpoint tolerance; a last exon entered at an annotated
-splice acceptor is `annotated_exon_extended_into_te`, not `te_terminated`.
+splice acceptor, or a TE first exon leaving at an annotated donor, is
+`annotated_exon_extended_into_te`, not `te_terminated` / `te_initiated`.
 SJ: `te_exonized` needs both sides of the TE exon), PE 2x100 stranded:
 
 | | v0.16.0 | fixes |
 |---|---|---|
 | recall (any type) | 0.91 | 0.91 |
-| novel calls | 1,539 | 693 |
-| precision | 0.36 | 0.80 |
-| precision, seen in >= 2 samples | 0.44 | 0.91 |
+| novel calls | 1,539 | 662 |
+| precision | 0.36 | 0.83 |
+| precision, seen in >= 2 samples | 0.44 | 0.95 |
 | type right (any screen) | 0.87 | 0.90 |
 | SJ: te_terminated typed right | 0 / 172 | 172 / 172 |
-| long-read design: precision | 0.26 | 0.74 |
+| long-read design: precision | 0.26 | 0.82 |
 | long-read design: SJ te_exonized typed right | 29 / 149 | 137 / 149 |
 
-Recall was unchanged on all 11 runs (PE / SE, stranded / unstranded,
-5-20M pairs); precision was 2-3 times the release's on each. Before the
+Typed recall was unchanged on all 11 runs (PE / SE, stranded /
+unstranded, 5-20M pairs); precision was 2-3 times the release's on each
+(SE 76 stranded 0.55 -> 0.86 and 5M pairs 0.65 -> 0.89 from the
+annotated-donor rule alone: 5'-truncated assemblies are commonest at low
+coverage). Before the
 fixes, 941 of 984 false calls came from the assembly screen: annotated
 internal exons containing a TE, exons ending a few bp before a TE, and
 annotated exons running on into a TE (read-through, retained introns: no
 planted TE-terminated transcript was entered at an annotated acceptor;
-after the other fixes 92 false calls on this run were). By called type,
-te_initiated is now the least precise (0.68, vs 0.84 te_terminated, 0.89
-te_exonized).
+after the other fixes 92 false calls on this run were), and 5'-truncated
+assemblies starting in an annotated exon that holds a TE (30 false
+te_initiated calls; no planted one left its TE exon at an annotated donor).
+By called type, te_initiated is still the least precise (0.77, vs 0.84
+te_terminated, 0.89 te_exonized); about 20 of its false calls are
+multi-copy gene families assembled from a paralog's reads.
 
 Signals on the same data (v0.16.0, PE stranded): `sj_canonical` and
 `Replicated` separate true from false calls (precision 0.46 vs 0.09 and
