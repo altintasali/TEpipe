@@ -28,6 +28,7 @@ CLASS_COLOR = {
     "te_terminated": "44,160,44",
     "annotated_internal_exon_embedded_te": "255,187,120",
     "annotated_terminal_exon_embedded_te": "188,189,34",
+    "annotated_exon_extended_into_te": "152,223,138",
     "antisense_to_gene": "214,39,40",
     "unspliced_te_only": "150,150,150",
 }

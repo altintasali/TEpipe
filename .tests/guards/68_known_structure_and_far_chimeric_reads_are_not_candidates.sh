@@ -69,7 +69,7 @@ fi
   printf 'chr1\tS\texon\t2001\t2200\t.\t+\t.\ttranscript_id "A_novel"; gene_id "M.2";\n'
   printf 'chr1\tS\texon\t2501\t2700\t.\t+\t.\ttranscript_id "A_novel"; gene_id "M.2";\n'
   # A_ext: GENE2's last exon extended PAST its annotated end (6500) into
-  # TE_DOWN, which supplies the new 3' end -> a real TE-terminated event
+  # TE_DOWN, entered at the annotated acceptor -> annotated_exon_extended_into_te
   printf 'chr1\tS\ttranscript\t5001\t6900\t.\t+\t.\ttranscript_id "A_ext"; gene_id "M.3";\n'
   printf 'chr1\tS\texon\t5001\t5200\t.\t+\t.\ttranscript_id "A_ext"; gene_id "M.3";\n'
   printf 'chr1\tS\texon\t6001\t6900\t.\t+\t.\ttranscript_id "A_ext"; gene_id "M.3";\n'
@@ -160,10 +160,10 @@ check(asm.get("A_utr") == "annotated_terminal_exon_embedded_te",
       f"got {asm.get('A_utr')!r}")
 check(asm.get("A_novel") == "te_terminated",
       f"novel TE last exon must stay te_terminated, got {asm.get('A_novel')!r}")
-check(asm.get("A_ext") == "te_terminated",
-      f"last exon extended past the annotated end into a downstream TE is a real "
-      f"TE-terminated event (the TE is not inside the annotated last exon), got "
-      f"{asm.get('A_ext')!r}")
+check(asm.get("A_ext") == "annotated_exon_extended_into_te",
+      f"last exon entered at the annotated acceptor and extended past the annotated "
+      f"end into a downstream TE is annotated splicing with a longer 3' end (guard 83), "
+      f"got {asm.get('A_ext')!r}")
 
 cand = {(r["gene_id"], r["te_id"]): r for r in rows(f"{T}/cand.tsv.gz")}
 check(("GENE1", "TE_INTRON") in cand, "local chimeric-read event must make a candidate")

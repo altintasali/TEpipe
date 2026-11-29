@@ -26,9 +26,16 @@ are ordered 5'->3' by the transcript's own strand, then, in priority order:
      but if the TE (its part inside that last exon) lies inside an
      ANNOTATED transcript's last exon on the same strand (--last-exons) ->
      the gene's ordinary 3' end with a TE in its UTR ->
-     annotated_terminal_exon_embedded_te (the 3' counterpart of 1.). A
-     transcript extending past the annotated end into a downstream TE stays
-     te_terminated.
+     annotated_terminal_exon_embedded_te (the 3' counterpart of 1.).
+     Otherwise, if that last exon is entered at an annotated splice
+     acceptor (same strand, +/- tolerance) -> the annotation's own splicing
+     with only the 3' end running on into the TE (read-through past the
+     gene end, intron retention, a longer 3' UTR) ->
+     annotated_exon_extended_into_te. te_terminated needs the splice into
+     the last exon to be new: on simulated data (TEpipe_benchmark) every
+     planted TE-terminated transcript had a novel acceptor, while
+     annotated-acceptor extensions made most of the assembly screen's false
+     te_terminated calls.
   5. (else) an internal exon (not first, not last) overlaps a TE with bases
      that are not annotated exon sequence on the transcript's strand, and
      some other exon matches an annotated gene -> te_exonized. When every
@@ -105,6 +112,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from chimera_exon_context import (
+    ANNOTATED_EXON_EXTENSION,
     ANNOTATED_INTERNAL_EXON,
     ANNOTATED_PROMOTER,
     ANNOTATED_TERMINAL_EXON,
@@ -253,6 +261,16 @@ def novel_te_bases(te_s, te_e, exon_s, exon_e, exons_track, chrom, strand):
             covered += b - a
             pos = b
     return (e - s) - covered
+
+
+def annotated_acceptor(exon_s, exon_e, strand, exons_track, chrom, tol):
+    """True if the exon's 5' boundary (its splice acceptor: start on "+", end
+    on "-") is an annotated exon's 5' boundary on the same strand, +/- tol."""
+    acc = exon_s if strand == "+" else exon_e
+    for s, e, extra in overlapping(exons_track, chrom, acc - tol - 1, acc + tol + 1):
+        if extra[2] == strand and abs((s if strand == "+" else e) - acc) <= tol:
+            return True
+    return False
 
 
 def find_gene_match(exons, exclude_rank, exons_track, chrom, tol,
@@ -421,12 +439,14 @@ def main():
                 # The TE itself must sit INSIDE a same-strand annotated last
                 # exon (the TE portion within this transcript's last exon
                 # overlaps it) -- not merely the transcript's last exon
-                # overlapping one. A transcript that runs PAST the gene's
-                # annotated 3' end into a downstream TE, which then supplies
-                # the new end, is a real TE-terminated event and stays
-                # te_terminated. (Testing exon overlap alone swept 82% of
+                # overlapping one. (Testing exon overlap alone swept 82% of
                 # te_terminated calls into this class on a real run, vs 43%
-                # with the TE in an ordinary UTR.)
+                # with the TE in an ordinary UTR.) A transcript that runs PAST
+                # an annotated exon's end into a TE is told apart by its
+                # splice acceptor instead: an annotated acceptor is the
+                # annotation's own splicing with a longer 3' end
+                # (annotated_exon_extended_into_te), a new one a splice into
+                # the TE (te_terminated).
                 annotated_last = False
                 if last_exons_track is not None:
                     for ts_, te_, _ex in te_last_hits:
@@ -438,8 +458,14 @@ def main():
                                 last_exons_track, chrom, seg_s, seg_e)):
                             annotated_last = True
                             break
-                chimera_type = (ANNOTATED_TERMINAL_EXON if annotated_last
-                                else "te_terminated")
+                if annotated_last:
+                    chimera_type = ANNOTATED_TERMINAL_EXON
+                elif annotated_acceptor(last_s, last_e, strand, exons_track,
+                                        chrom, tol):
+                    chimera_type = ANNOTATED_EXON_EXTENSION
+                else:
+                    chimera_type = "te_terminated"
+
             # else: TE-overlapping last exon but no earlier exon matches a
             # known gene -- nothing to terminate, not a real chimera; skip.
         else:
@@ -485,7 +511,7 @@ def main():
         if strand_match == "no" and chimera_type in (
                 "te_initiated", "te_terminated", "te_exonized",
                 ANNOTATED_PROMOTER, ANNOTATED_TERMINAL_EXON,
-                ANNOTATED_INTERNAL_EXON):
+                ANNOTATED_INTERNAL_EXON, ANNOTATED_EXON_EXTENSION):
             chimera_type = ANTISENSE_TO_GENE
 
         # TE in the LAST exon: how far the named TE sits from that exon's

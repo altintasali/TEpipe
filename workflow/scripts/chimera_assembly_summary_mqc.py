@@ -35,7 +35,7 @@ CLASS_ORDER = [
     "te_initiated", "te_initiated_intergenic", "annotated_promoter_embedded_te",
     "te_exonized", "annotated_internal_exon_embedded_te",
     "te_terminated", "annotated_terminal_exon_embedded_te",
-    "antisense_to_gene", "unspliced_te_only",
+    "annotated_exon_extended_into_te", "antisense_to_gene", "unspliced_te_only",
 ]
 
 CLASS_LABEL = {
@@ -46,6 +46,7 @@ CLASS_LABEL = {
     "te_terminated": "TE-terminated",
     "annotated_internal_exon_embedded_te": "Annotated internal exon (TE embedded)",
     "annotated_terminal_exon_embedded_te": "Annotated last exon (TE embedded)",
+    "annotated_exon_extended_into_te": "Annotated exon extended into a TE",
     "antisense_to_gene": "Antisense to the matched gene",
     "unspliced_te_only": "Unspliced (low confidence)",
 }

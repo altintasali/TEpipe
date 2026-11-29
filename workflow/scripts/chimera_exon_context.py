@@ -89,7 +89,14 @@ def prefer_gene_on_strand(gene_ids, transcript_strand, strand_of):
 #   annotated_internal_exon_embedded_te   the same for an internal exon: the
 #                                         TE part of the exon is annotated
 #                                         exon sequence of the gene
-#                                         (all three classify_chimera_assembly.py)
+#   annotated_exon_extended_into_te       a TE-overlapping last exon entered
+#                                         at an annotated splice acceptor: the
+#                                         splicing is the annotation's, only
+#                                         the 3' end runs on into the TE
+#                                         (read-through, intron retention, 3'
+#                                         UTR extension), the assembly
+#                                         counterpart of annotated_splice
+#                                         (all four classify_chimera_assembly.py)
 #   annotated_splice                      an SJ junction that is an annotated
 #                                         GTF intron with a splice site inside
 #                                         a TE -- on a real run the TE made up
@@ -101,6 +108,7 @@ ANNOTATED_PROMOTER = "annotated_promoter_embedded_te"
 ANNOTATED_SPLICE = "annotated_splice"
 ANNOTATED_TERMINAL_EXON = "annotated_terminal_exon_embedded_te"
 ANNOTATED_INTERNAL_EXON = "annotated_internal_exon_embedded_te"
+ANNOTATED_EXON_EXTENSION = "annotated_exon_extended_into_te"
 
 
 # Every typed gene-TE chimera counts as a screen having FOUND the pair
@@ -115,7 +123,8 @@ ANNOTATED_INTERNAL_EXON = "annotated_internal_exon_embedded_te"
 # for new ones.
 NOVEL_CALL_TYPES = frozenset({"te_initiated", "te_terminated", "te_exonized"})
 ANNOTATED_CALL_TYPES = frozenset({ANNOTATED_PROMOTER, ANNOTATED_TERMINAL_EXON,
-                                  ANNOTATED_INTERNAL_EXON, ANNOTATED_SPLICE})
+                                  ANNOTATED_INTERNAL_EXON, ANNOTATED_EXON_EXTENSION,
+                                  ANNOTATED_SPLICE})
 ANTISENSE_CALL_TYPES = frozenset({ANTISENSE_TO_GENE})
 CHIMERA_CALL_TYPES = NOVEL_CALL_TYPES | ANNOTATED_CALL_TYPES | ANTISENSE_CALL_TYPES
 CALL_KINDS = ("novel", "annotated", "antisense")
