@@ -73,6 +73,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from chimera_exon_context import te_exon_partners
 from gz_io import open_read, open_write
 
 ANNOTATION_COLUMNS = [
@@ -136,6 +137,14 @@ def main():
     for ev in events.values():
         ev["multi_reads"] = ev["multi"]
         ev["overhang"] = ev["max_overhang"]
+    # TE exons whose two junctions were seen in different samples: the
+    # per-sample classifier pairs within a sample only (te_exon_partners)
+    for eid in te_exon_partners(
+            (eid, ev.get("direction"), ev.get("gene_id"), ev.get("te_id"), ev.get("strand"),
+             ev.get("intron_start"), ev.get("intron_end"), ev.get("chimera_type"))
+            for eid, ev in events.items()):
+        events[eid]["chimera_type"] = "te_exonized"
+        events[eid]["te_initiated_detail"] = "."
     order = sorted(events, key=lambda e: (events[e]["sample"], e))
     te_order = [
         eid for eid in order

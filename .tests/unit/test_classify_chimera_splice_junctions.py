@@ -97,10 +97,11 @@ def test_intronic_te_promoter_skipping_an_earlier_exon_is_te_initiated_internal(
     assert r["te_initiated_detail"] == "internal"
 
 
-def test_te_exonized_when_the_gene_continues_past_the_te(tmp_path):
-    """gene_to_te (donor in a gene exon, acceptor in TE): exonized, not
-    terminated, when the annotation has a further exon downstream of the
-    TE -- transcription is not known to stop here."""
+def test_one_junction_into_a_te_is_terminated_even_if_the_gene_continues(tmp_path):
+    """gene_to_te alone: te_terminated, although the annotation has a further
+    exon downstream -- one junction does not show this transcript comes back
+    out of the TE (typing it te_exonized from the annotation mistyped every
+    simulated TE-terminated transcript leaving an internal exon)."""
     rows = classify(
         tmp_path,
         genes="chr1\t99\t8000\tXyz\t.\t+\n",
@@ -109,10 +110,22 @@ def test_te_exonized_when_the_gene_continues_past_the_te(tmp_path):
         sj="chr1\t501\t2999\t1\t1\t0\t9\t1\t33\n",
     )
     assert len(rows) == 1
-    r = rows[0]
-    assert r["direction"] == "gene_to_te"
-    assert r["chimera_type"] == "te_exonized"
-    assert r["te_initiated_detail"] == "."
+    assert rows[0]["chimera_type"] == "te_terminated"
+
+
+def test_te_exonized_from_both_junctions_of_the_te_exon(tmp_path):
+    """Into the TE (gene_to_te) and back out into the gene (te_to_gene), same
+    strand, entry before exit: both junctions are te_exonized."""
+    rows = classify(
+        tmp_path,
+        genes="chr1\t99\t8000\tXyz\t.\t+\n",
+        exons="chr1\t199\t500\tXyz\t.\t+\nchr1\t6999\t7300\tXyz\t.\t+\n",
+        te="chr1\t2999\t3500\tTE1\t.\t+\tLTR\tLTR\tTE1sub\n",
+        sj="chr1\t501\t2999\t1\t1\t0\t9\t1\t33\nchr1\t3401\t6999\t1\t1\t0\t9\t1\t33\n",
+    )
+    assert [r["direction"] for r in rows] == ["gene_to_te", "te_to_gene"]
+    assert [r["chimera_type"] for r in rows] == ["te_exonized", "te_exonized"]
+    assert [r["te_initiated_detail"] for r in rows] == [".", "."]
 
 
 def test_te_terminated_when_nothing_annotated_follows_the_te(tmp_path):
@@ -168,18 +181,32 @@ def test_intronic_te_promoter_minus_strand(tmp_path):
 
 
 def test_te_exonized_minus_strand(tmp_path):
+    """Mirrored: on "-" the transcript enters the TE at its higher coordinate
+    (3400) and leaves it lower (3100)."""
     rows = classify(
         tmp_path,
         genes="chr1\t99\t8000\tXyz\t.\t-\n",
         exons="chr1\t6999\t7300\tXyz\t.\t-\nchr1\t199\t500\tXyz\t.\t-\n",
         te="chr1\t2999\t3500\tTE1\t.\t-\tLTR\tLTR\tTE1sub\n",
-        sj="chr1\t3001\t6999\t2\t1\t0\t9\t1\t33\n",
+        sj="chr1\t3401\t6999\t2\t1\t0\t9\t1\t33\nchr1\t501\t3099\t2\t1\t0\t9\t1\t33\n",
     )
-    assert len(rows) == 1
-    r = rows[0]
-    assert r["direction"] == "gene_to_te"
-    assert r["chimera_type"] == "te_exonized"
-    assert r["te_initiated_detail"] == "."
+    by_dir = {r["direction"]: r["chimera_type"] for r in rows}
+    assert by_dir == {"gene_to_te": "te_exonized", "te_to_gene": "te_exonized"}
+
+
+def test_exit_before_entry_is_not_a_te_exon(tmp_path):
+    """A te_to_gene junction upstream of the gene_to_te one (transcript
+    order) is not the other side of the same TE exon."""
+    rows = classify(
+        tmp_path,
+        genes="chr1\t99\t8000\tXyz\t.\t+\n",
+        exons="chr1\t199\t500\tXyz\t.\t+\nchr1\t6999\t7300\tXyz\t.\t+\n",
+        te="chr1\t2999\t3500\tTE1\t.\t+\tLTR\tLTR\tTE1sub\n",
+        # out of the TE at 3100 (-> exon 2), into it at 3401 (from exon 1)
+        sj="chr1\t3101\t6999\t1\t1\t0\t9\t1\t33\nchr1\t501\t3400\t1\t1\t0\t9\t1\t33\n",
+    )
+    by_dir = {r["direction"]: r["chimera_type"] for r in rows}
+    assert by_dir == {"te_to_gene": "te_initiated", "gene_to_te": "te_terminated"}
 
 
 def test_te_terminated_minus_strand(tmp_path):

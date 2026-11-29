@@ -213,6 +213,7 @@ rule chimera_splice_junctions_counts:
         # script leaves stale outputs in place silently.
         script=f"{SCRIPTS_DIR}/chimera_splice_junctions_counts.py",
         # local modules the script imports -- editing them must re-run this
+        helper=f"{SCRIPTS_DIR}/chimera_exon_context.py",
         gz_io=f"{SCRIPTS_DIR}/gz_io.py",
         tables=chimera_splice_junctions_counts_input(),
     output:

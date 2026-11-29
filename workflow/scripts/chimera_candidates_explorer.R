@@ -181,7 +181,8 @@ col_or_dot <- function(name) {
 # (CHIMERA_CALL_TYPES in chimera_exon_context.py).
 chimera_calls <- c("te_initiated", "te_terminated", "te_exonized",
                    "annotated_promoter_embedded_te",
-                   "annotated_terminal_exon_embedded_te", "annotated_splice",
+                   "annotated_terminal_exon_embedded_te",
+                   "annotated_internal_exon_embedded_te", "annotated_splice",
                    "antisense_to_gene")
 types <- vapply(seq_len(nrow(candidates)), function(i) {
     all_types <- unlist(strsplit(c(candidates$cr_chimera_types[i],
@@ -374,7 +375,9 @@ descriptions <- c(
           "te_terminated, te_exonized, antisense_to_gene when the",
           "transcript runs on the gene's opposite strand, or",
           "annotated_terminal_exon_embedded_te when its TE-bearing last exon",
-          "is an annotated last exon (see classify_chimera_assembly.py);",
+          "is an annotated last exon, annotated_internal_exon_embedded_te",
+          "when the TE part of an internal exon is annotated exon sequence",
+          "(see classify_chimera_assembly.py);",
           "\".\" when not classifiable (e.g. trans events on different",
           "chromosomes)."),
     "StringTie transcript_id(s) backing this pair.",

@@ -86,7 +86,10 @@ def prefer_gene_on_strand(gene_ids, transcript_strand, strand_of):
 #   annotated_terminal_exon_embedded_te   the same at the 3' end: the TE lies
 #                                         inside an annotated last exon (a TE
 #                                         in an ordinary 3' UTR)
-#                                         (both classify_chimera_assembly.py)
+#   annotated_internal_exon_embedded_te   the same for an internal exon: the
+#                                         TE part of the exon is annotated
+#                                         exon sequence of the gene
+#                                         (all three classify_chimera_assembly.py)
 #   annotated_splice                      an SJ junction that is an annotated
 #                                         GTF intron with a splice site inside
 #                                         a TE -- on a real run the TE made up
@@ -97,6 +100,7 @@ def prefer_gene_on_strand(gene_ids, transcript_strand, strand_of):
 ANNOTATED_PROMOTER = "annotated_promoter_embedded_te"
 ANNOTATED_SPLICE = "annotated_splice"
 ANNOTATED_TERMINAL_EXON = "annotated_terminal_exon_embedded_te"
+ANNOTATED_INTERNAL_EXON = "annotated_internal_exon_embedded_te"
 
 
 # Every typed gene-TE chimera counts as a screen having FOUND the pair
@@ -111,10 +115,45 @@ ANNOTATED_TERMINAL_EXON = "annotated_terminal_exon_embedded_te"
 # for new ones.
 NOVEL_CALL_TYPES = frozenset({"te_initiated", "te_terminated", "te_exonized"})
 ANNOTATED_CALL_TYPES = frozenset({ANNOTATED_PROMOTER, ANNOTATED_TERMINAL_EXON,
-                                  ANNOTATED_SPLICE})
+                                  ANNOTATED_INTERNAL_EXON, ANNOTATED_SPLICE})
 ANTISENSE_CALL_TYPES = frozenset({ANTISENSE_TO_GENE})
 CHIMERA_CALL_TYPES = NOVEL_CALL_TYPES | ANNOTATED_CALL_TYPES | ANTISENSE_CALL_TYPES
 CALL_KINDS = ("novel", "annotated", "antisense")
+
+
+def te_exon_partners(junctions):
+    """Splice junctions that are the two sides of one TE exon.
+
+    junctions: iterable of (key, direction, gene_id, te_id, strand,
+    intron_start, intron_end, chimera_type), SJ.out.tab coordinates (1-based
+    first/last intron base), strand = the junction's (transcript) strand.
+    Returns the keys of novel gene_to_te / te_to_gene junctions that have a
+    partner: same gene, TE and strand, other direction, and the transcript
+    enters the TE (gene_to_te acceptor) before it leaves it (te_to_gene
+    donor). Such a pair is a TE exon spliced into the gene: te_exonized.
+
+    One junction cannot tell an exonized TE from a terminating one: the
+    gene's annotated exons downstream of the donor say nothing about whether
+    THIS transcript comes back out of the TE. Typing gene_to_te from the
+    annotation called every TE-terminated transcript that leaves an internal
+    exon te_exonized (0 of 172 simulated te_terminated chimeras typed right,
+    TEpipe_benchmark)."""
+    ins, outs = {}, {}
+    for key, direction, gene, te, strand, s, e, ctype in junctions:
+        if ctype not in NOVEL_CALL_TYPES or strand not in ("+", "-"):
+            continue
+        s, e = int(s), int(e)
+        if direction == "gene_to_te":  # acceptor: the exon base after the intron
+            ins.setdefault((gene, te, strand), []).append((key, e + 1 if strand == "+" else s - 1))
+        elif direction == "te_to_gene":  # donor: the exon base before the intron
+            outs.setdefault((gene, te, strand), []).append((key, s - 1 if strand == "+" else e + 1))
+    paired = set()
+    for k, entering in ins.items():
+        for k_in, acceptor in entering:
+            for k_out, donor in outs.get(k, []):
+                if (acceptor <= donor) if k[2] == "+" else (acceptor >= donor):
+                    paired.update((k_in, k_out))
+    return paired
 
 
 def call_kind(chimera_type):

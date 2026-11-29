@@ -29,8 +29,17 @@ are ordered 5'->3' by the transcript's own strand, then, in priority order:
      annotated_terminal_exon_embedded_te (the 3' counterpart of 1.). A
      transcript extending past the annotated end into a downstream TE stays
      te_terminated.
-  5. (else) an internal exon (not first, not last) overlaps a TE, and some
-     other exon matches an annotated gene -> te_exonized
+  5. (else) an internal exon (not first, not last) overlaps a TE with bases
+     that are not annotated exon sequence on the transcript's strand, and
+     some other exon matches an annotated gene -> te_exonized. When every
+     TE-overlapping internal exon only has its TE inside annotated exons
+     (an ordinary annotated exon that contains a TE) ->
+     annotated_internal_exon_embedded_te, the internal counterpart of 1. and 4.
+  Last and internal exons must overlap the TE itself: the breakpoint
+  tolerance applies to the TSS (first exon) only. With +/- tolerance an
+  exon ending a few bp before a TE counted as TE-derived; on simulated data
+  (TEpipe_benchmark) that, and annotated internal exons containing a TE,
+  made most of the assembly screen's false te_exonized calls.
 A transcript whose first exon overlaps a TE (and clears the TSS-in-TE gate)
 never falls through to the te_terminated/te_exonized checks even if a later
 exon also touches a TE -- first-exon evidence takes priority; this only
@@ -96,6 +105,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from chimera_exon_context import (
+    ANNOTATED_INTERNAL_EXON,
     ANNOTATED_PROMOTER,
     ANNOTATED_TERMINAL_EXON,
     ANTISENSE_TO_GENE,
@@ -227,6 +237,24 @@ def order_te_hits(hits, exon_s, exon_e, strand, anchor=None, tol=0,
     return sorted(hits, key=key)
 
 
+def novel_te_bases(te_s, te_e, exon_s, exon_e, exons_track, chrom, strand):
+    """Bases of the TE inside this exon that are not annotated exon sequence
+    of a gene on `strand` (exons.bed): 0 when the TE part of the exon is
+    already in the annotation."""
+    s, e = max(te_s, exon_s), min(te_e, exon_e)
+    if e <= s:
+        return 0
+    covered, pos = 0, s
+    for a, b, ex in sorted(overlapping(exons_track, chrom, s, e)):
+        if ex[2] != strand:
+            continue
+        a, b = max(a, pos), min(b, e)
+        if b > a:
+            covered += b - a
+            pos = b
+    return (e - s) - covered
+
+
 def find_gene_match(exons, exclude_rank, exons_track, chrom, tol,
                     transcript_strand="."):
     """The annotated gene this transcript's exons (transcription order,
@@ -327,7 +355,8 @@ def main():
         first_s, first_e = ex[0]
         last_s, last_e = ex[-1]
         te_first_hits = overlapping(te, chrom, first_s - tol, first_e + tol)
-        te_last_hits = overlapping(te, chrom, last_s - tol, last_e + tol)
+        # last exon: the TE must overlap the exon itself (no tolerance)
+        te_last_hits = overlapping(te, chrom, last_s, last_e)
 
         # TSS = the transcript's own 5' boundary, which is first_s on "+" and
         # first_e on "-" (ex[0] is already the 5'-most exon). Gate first-exon
@@ -414,17 +443,28 @@ def main():
             # else: TE-overlapping last exon but no earlier exon matches a
             # known gene -- nothing to terminate, not a real chimera; skip.
         else:
+            # The first internal exon whose TE adds more than `tol` bases the
+            # annotation does not have on this strand is te_exonized; if every
+            # TE-overlapping internal exon is annotated sequence, the first
+            # one is annotated_internal_exon_embedded_te.
+            pick = None
             for rank, (s, e) in enumerate(ex[1:-1], start=2):
-                hits = order_te_hits(overlapping(te, chrom, s - tol, e + tol),
-                                     s, e, strand)
-                if hits:
-                    te_id, _, te_strand, te_fam, te_cls, te_sub = hits[0][2]
-                    te_hits_all = sorted({h[2][0] for h in hits})
-                    te_rank = rank
-                    te_exon_s, te_exon_e = s, e
-                    chimera_type = "te_exonized"
+                hits = order_te_hits(overlapping(te, chrom, s, e), s, e, strand)
+                if not hits:
+                    continue
+                # more than `tol` new bases: assembled exon ends can differ
+                # from the annotated ones by a few bp
+                novel = [h for h in hits if novel_te_bases(
+                    h[0], h[1], s, e, exons_track, chrom, strand) > tol]
+                if novel:
+                    pick = (rank, s, e, novel, "te_exonized")
                     break
-            if chimera_type == "te_exonized":
+                if pick is None:
+                    pick = (rank, s, e, hits, ANNOTATED_INTERNAL_EXON)
+            if pick is not None:
+                te_rank, te_exon_s, te_exon_e, hits, chimera_type = pick
+                te_id, _, te_strand, te_fam, te_cls, te_sub = hits[0][2]
+                te_hits_all = sorted({h[2][0] for h in hits})
                 matched_gene_id, matched_gene_strand, gene_hits_all = find_gene_match(
                     ex, te_rank, exons_track, chrom, tol, strand
                 )
@@ -444,7 +484,8 @@ def main():
         # the te_terminated calls with it upstream.
         if strand_match == "no" and chimera_type in (
                 "te_initiated", "te_terminated", "te_exonized",
-                ANNOTATED_PROMOTER, ANNOTATED_TERMINAL_EXON):
+                ANNOTATED_PROMOTER, ANNOTATED_TERMINAL_EXON,
+                ANNOTATED_INTERNAL_EXON):
             chimera_type = ANTISENSE_TO_GENE
 
         # TE in the LAST exon: how far the named TE sits from that exon's

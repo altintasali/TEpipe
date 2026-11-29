@@ -78,18 +78,19 @@ existing consumers of this column keep working):
     exactly the assembly screen's own te_initiated test (TSS falls inside
     the TE), just evaluated from one junction instead of an assembled
     transcript's own TSS.
-  gene_to_te (donor in a gene exon, acceptor in TE) -> te_terminated if no
-    OTHER annotated exon of the same gene lies transcript-downstream of the
-    donor exon (nothing known follows -- the TE plausibly ends the
-    transcript); te_exonized if one does (the TE sits inside a region the
-    annotation says the gene's transcript continues past -- an internal
-    exon, not a true terminus). This mirrors assembly's own
-    te_terminated-needs-nothing-downstream / te_exonized-has-gene-exons-
-    around-it distinction, computed from the annotation instead of a
-    second observed junction (this screen only ever sees one junction at a
-    time, so it cannot itself confirm transcription resumes after the TE --
-    see the te_initiated_detail note below for the same limitation on the
-    other side).
+  gene_to_te (donor in a gene exon, acceptor in TE) -> te_terminated.
+  Both directions -> te_exonized when the junction has a PARTNER: a
+    junction of the other direction between the same gene and TE, on the
+    same strand, the transcript entering the TE before leaving it -- the
+    two sides of one TE exon (chimera_exon_context.te_exon_partners). Paired
+    within the sample here, across all samples in the cohort table
+    (chimera_splice_junctions_counts.py). This used to be decided from the
+    annotation (te_exonized when the gene has an annotated exon downstream
+    of the donor), which says nothing about whether this transcript comes
+    back out of the TE: on simulated data every TE-terminated transcript
+    leaving an internal exon was typed te_exonized (TEpipe_benchmark).
+    A TE exon whose second junction was not seen is typed by the side that
+    was (te_terminated or te_initiated).
 
 te_initiated_detail (te_to_gene events only, "." otherwise): a finer split
 that classify_chimera_assembly.py's own te_initiated does NOT distinguish
@@ -165,9 +166,9 @@ from chimera_exon_context import (
     ANNOTATED_SPLICE,
     ANTISENSE_TO_GENE,
     build_gene_exon_positions,
-    exon_downstream_of,
     exon_upstream_of,
     prefer_gene_on_strand,
+    te_exon_partners,
 )
 from gz_io import open_read, open_write
 
@@ -270,9 +271,6 @@ def main():
 
     def _exon_upstream_of(gene_id, pos, gene_strand):
         return exon_upstream_of(gene_exon_positions, gene_id, pos, gene_strand)
-
-    def _exon_downstream_of(gene_id, pos, gene_strand):
-        return exon_downstream_of(gene_exon_positions, gene_id, pos, gene_strand)
 
     tol = max(args.breakpoint_tolerance, 0)
     lib = args.library_strandedness
@@ -427,6 +425,7 @@ def main():
                 ts, tee = te_span[0], te_span[1]
 
                 if direction == "te_to_gene":
+                    # (both directions: te_exonized when paired, below)
                     # Donor in TE, acceptor in a gene exon: the TE is
                     # transcript-upstream of the exon it splices into,
                     # whatever its genomic coordinate relative to the
@@ -439,16 +438,10 @@ def main():
                         else "upstream"
                     )
                 else:  # gene_to_te
-                    # Donor in a gene exon, acceptor in TE: terminated only
-                    # if no OTHER annotated exon of this gene lies further
-                    # downstream than the donor exon (nothing known follows
-                    # the TE); exonized if one does (the annotation says
-                    # the gene's transcript continues past this point).
-                    donor_pos = (donor0 + donor1) // 2
-                    chimera_type = (
-                        "te_exonized" if _exon_downstream_of(gene_id, donor_pos, gst)
-                        else "te_terminated"
-                    )
+                    # Donor in a gene exon, acceptor in TE: te_terminated,
+                    # unless a te_to_gene junction brings this transcript
+                    # back out of the same TE (te_exon_partners, below).
+                    chimera_type = "te_terminated"
 
                 te_chrom = chrom  # SJ.out.tab is always cis
                 for _s, _e, ex in overlapping(genes, te_chrom, ts, tee):
@@ -505,6 +498,15 @@ def main():
                 te_initiated_detail, antisense,
                 lib, transcript_strand, match, gtf_annotated,
             ])
+
+    # The two junctions of a TE exon (into the TE, back out into the gene)
+    # are te_exonized -- see te_exon_partners. Per sample here; the cohort
+    # table pairs across samples (chimera_splice_junctions_counts.py).
+    paired = te_exon_partners(
+        (i, r[14], r[16], r[18], r[5], r[3], r[4], r[22]) for i, r in enumerate(rows))
+    for i in paired:
+        rows[i][22] = "te_exonized"
+        rows[i][23] = "."
 
     header = [
         "event_id", "sample", "chrom", "intron_start", "intron_end",
