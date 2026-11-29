@@ -390,6 +390,17 @@ Signals on the same data (v0.16.0, PE stranded): `sj_canonical` and
 when no); `telocal_expressed` was set on 4 calls. Still not a weighting:
 simulated background is simpler than a real transcriptome.
 
+Chimera count matrices, same data (25% of the planted chimeras change
+4-fold between groups; DESeq2 `~ group` on each
+`gene_te_chimera_counts_matrix.tsv.gz` as published): the SJ matrix found
+109 of 150 changing chimeras, 0.88 of what the true junction counts allow
+with 4 vs 4 samples; the assembly matrix 106 (0.71); either matrix 126
+(0.85). No significant chimera had the wrong sign on any of the 11 runs,
+fold changes came out at the planted 4 (median |log2FC| 1.8-2.2), and 7 of
+356 constant chimeras were called DE. Each matrix only has the chimeras its
+own screen detected -- test both. On the long-read design either matrix
+found 0.74 of what the true counts allow.
+
 ## Not yet measured
 
 - **SJ-screen agreement** as such (the orientation result above shows
