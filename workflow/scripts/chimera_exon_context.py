@@ -121,38 +121,58 @@ CHIMERA_CALL_TYPES = NOVEL_CALL_TYPES | ANNOTATED_CALL_TYPES | ANTISENSE_CALL_TY
 CALL_KINDS = ("novel", "annotated", "antisense")
 
 
-def te_exon_partners(junctions):
-    """Splice junctions that are the two sides of one TE exon.
+# Longest TE exon te_exon_partners pairs across (entry acceptor to exit donor):
+# simulated TE exons were 116 bp median, 214 bp 95th percentile (TEpipe_benchmark).
+MAX_TE_EXON_BP = 500
+
+
+def te_exon_partners(junctions, max_exon=MAX_TE_EXON_BP):
+    """Novel gene<->TE splice junctions that are one side of a TE exon.
 
     junctions: iterable of (key, direction, gene_id, te_id, strand,
-    intron_start, intron_end, chimera_type), SJ.out.tab coordinates (1-based
-    first/last intron base), strand = the junction's (transcript) strand.
-    Returns the keys of novel gene_to_te / te_to_gene junctions that have a
-    partner: same gene, TE and strand, other direction, and the transcript
-    enters the TE (gene_to_te acceptor) before it leaves it (te_to_gene
-    donor). Such a pair is a TE exon spliced into the gene: te_exonized.
+    intron_start, intron_end, chimera_type) for EVERY junction of the
+    sample/cohort (SJ.out.tab coordinates: 1-based first/last intron base;
+    strand = the junction's, i.e. the transcript's). A TE exon is entered
+    from an exon of the gene (gene_to_te, or gene_to_other when the exon's
+    5' part is not TE) and left into an exon of the same gene (te_to_gene
+    from any TE copy, or other_to_gene when its 3' part is not TE), same
+    strand, the exit donor 0..max_exon bp after the entry acceptor in
+    transcript order. Returns the keys of the novel gene_to_te / te_to_gene
+    junctions in such a pair: te_exonized. Exits from annotated exons
+    (gene_to_gene) are the gene's own splicing and never pair.
 
     One junction cannot tell an exonized TE from a terminating one: the
     gene's annotated exons downstream of the donor say nothing about whether
     THIS transcript comes back out of the TE. Typing gene_to_te from the
     annotation called every TE-terminated transcript that leaves an internal
     exon te_exonized (0 of 172 simulated te_terminated chimeras typed right,
-    TEpipe_benchmark)."""
+    TEpipe_benchmark); requiring the exit from the same TE copy missed TE
+    exons that are only partly TE (44 of 117 long-read-derived ones)."""
     ins, outs = {}, {}
     for key, direction, gene, te, strand, s, e, ctype in junctions:
-        if ctype not in NOVEL_CALL_TYPES or strand not in ("+", "-"):
+        if strand not in ("+", "-") or gene in (None, ".", ""):
+            continue
+        te_side = direction in ("gene_to_te", "te_to_gene")
+        if te_side and ctype not in NOVEL_CALL_TYPES:
             continue
         s, e = int(s), int(e)
-        if direction == "gene_to_te":  # acceptor: the exon base after the intron
-            ins.setdefault((gene, te, strand), []).append((key, e + 1 if strand == "+" else s - 1))
-        elif direction == "te_to_gene":  # donor: the exon base before the intron
-            outs.setdefault((gene, te, strand), []).append((key, s - 1 if strand == "+" else e + 1))
+        if direction in ("gene_to_te", "gene_to_other"):  # acceptor: base after the intron
+            ins.setdefault((gene, strand), []).append((key, te_side, e + 1 if strand == "+" else s - 1))
+        elif direction in ("te_to_gene", "other_to_gene"):  # donor: base before the intron
+            outs.setdefault((gene, strand), []).append((key, te_side, s - 1 if strand == "+" else e + 1))
     paired = set()
-    for k, entering in ins.items():
-        for k_in, acceptor in entering:
-            for k_out, donor in outs.get(k, []):
-                if (acceptor <= donor) if k[2] == "+" else (acceptor >= donor):
-                    paired.update((k_in, k_out))
+    for (gene, strand), entering in ins.items():
+        exits = outs.get((gene, strand), [])
+        for k_in, te_in, acceptor in entering:
+            for k_out, te_out, donor in exits:
+                if not (te_in or te_out):
+                    continue
+                d = donor - acceptor if strand == "+" else acceptor - donor
+                if 0 <= d <= max_exon:
+                    if te_in:
+                        paired.add(k_in)
+                    if te_out:
+                        paired.add(k_out)
     return paired
 
 

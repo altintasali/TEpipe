@@ -79,10 +79,12 @@ existing consumers of this column keep working):
     the TE), just evaluated from one junction instead of an assembled
     transcript's own TSS.
   gene_to_te (donor in a gene exon, acceptor in TE) -> te_terminated.
-  Both directions -> te_exonized when the junction has a PARTNER: a
-    junction of the other direction between the same gene and TE, on the
-    same strand, the transcript entering the TE before leaving it -- the
-    two sides of one TE exon (chimera_exon_context.te_exon_partners). Paired
+  Both directions -> te_exonized when the junction has a PARTNER: the other
+    side of the same TE exon -- entered from an exon of the gene, left into
+    an exon of the same gene, same strand, exit <= 500 bp after entry; the
+    other side may leave from another TE copy or from non-TE sequence (a
+    partly-TE exon), but not from an annotated exon
+    (chimera_exon_context.te_exon_partners). Paired
     within the sample here, across all samples in the cohort table
     (chimera_splice_junctions_counts.py). This used to be decided from the
     annotation (te_exonized when the gene has an annotated exon downstream
@@ -439,8 +441,8 @@ def main():
                     )
                 else:  # gene_to_te
                     # Donor in a gene exon, acceptor in TE: te_terminated,
-                    # unless a te_to_gene junction brings this transcript
-                    # back out of the same TE (te_exon_partners, below).
+                    # unless a junction brings this transcript back out of
+                    # the TE exon into the gene (te_exon_partners, below).
                     chimera_type = "te_terminated"
 
                 te_chrom = chrom  # SJ.out.tab is always cis
