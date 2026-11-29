@@ -338,6 +338,45 @@ StringTie's 3' ends are imprecise.
   not evidence; keep these classes out of orientation summaries, as the
   orientation measurement above did.
 
+### Simulated benchmark -- measured against a known truth (TEpipe_benchmark)
+
+Unlike everything above, these numbers come from simulated RNA-seq with
+planted chimeras: full GRCm38, 600 chimeras (200 each te_initiated /
+te_exonized / te_terminated, 1-100 TPM) plus 500 negatives (antisense,
+TE-only, read-through, alternative exon next to a TE, spliced antisense),
+2 groups x 4 samples x 20M pairs, and a second design whose chimeras are
+taken from ENCODE4 long-read transcript models. A call is a novel
+(gene_id, te_id) pair of `candidates.tsv.gz`. They show what the screens do
+on clean, known structures, not what they do on a real cohort.
+
+Release v0.16.0 vs the classification fixes (assembly: an internal exon is
+`te_exonized` only when its TE adds non-annotated sequence, otherwise
+`annotated_internal_exon_embedded_te`; TE overlap of internal/last exons
+without the breakpoint tolerance. SJ: `te_exonized` needs both sides of the
+TE exon), PE 2x100 stranded:
+
+| | v0.16.0 | fixes |
+|---|---|---|
+| recall (any type) | 0.91 | 0.91 |
+| novel calls | 1,539 | 788 |
+| precision | 0.36 | 0.70 |
+| precision, seen in >= 2 samples | 0.44 | 0.90 |
+| type right (any screen) | 0.87 | 0.90 |
+| SJ: te_terminated typed right | 0 / 172 | 172 / 172 |
+| long-read design: precision | 0.26 | 0.60 |
+| long-read design: SJ te_exonized typed right | 29 / 149 | 137 / 149 |
+
+Recall was unchanged on all 11 runs (PE / SE, stranded / unstranded,
+5-20M pairs); precision about doubled on each. Before the fixes, 941 of
+984 false calls came from the assembly screen: annotated internal exons
+containing a TE, and exons ending a few bp before a TE.
+
+Signals on the same data (v0.16.0, PE stranded): `sj_canonical` and
+`Replicated` separate true from false calls (precision 0.46 vs 0.09 and
+0.44 vs 0.17); `assembly_strand_match` is inverted (0.31 when yes, 0.78
+when no); `telocal_expressed` was set on 4 calls. Still not a weighting:
+simulated background is simpler than a real transcriptome.
+
 ## Not yet measured
 
 - **SJ-screen agreement** as such (the orientation result above shows
