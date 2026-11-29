@@ -90,12 +90,15 @@ def prefer_gene_on_strand(gene_ids, transcript_strand, strand_of):
 #                                         TE part of the exon is annotated
 #                                         exon sequence of the gene
 #   annotated_exon_extended_into_te       a TE-overlapping last exon entered
-#                                         at an annotated splice acceptor: the
-#                                         splicing is the annotation's, only
-#                                         the 3' end runs on into the TE
-#                                         (read-through, intron retention, 3'
-#                                         UTR extension), the assembly
-#                                         counterpart of annotated_splice
+#                                         at an annotated splice acceptor, or
+#                                         a TE first exon leaving at an
+#                                         annotated donor: the splicing is
+#                                         the annotation's, only the 3' or 5'
+#                                         end runs on into the TE
+#                                         (read-through, intron retention, a
+#                                         5'-truncated assembly), the
+#                                         assembly counterpart of
+#                                         annotated_splice
 #                                         (all four classify_chimera_assembly.py)
 #   annotated_splice                      an SJ junction that is an annotated
 #                                         GTF intron with a splice site inside

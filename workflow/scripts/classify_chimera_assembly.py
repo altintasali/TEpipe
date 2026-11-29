@@ -17,7 +17,14 @@ are ordered 5'->3' by the transcript's own strand, then, in priority order:
      annotation already has: a chimera, but a known one, not a new
      TE-driven transcript -> annotated_promoter_embedded_te
   2. TSS-in-TE as above, a downstream exon overlaps an annotated gene exon,
-     no annotated-first-exon match -> te_initiated
+     no annotated-first-exon match -> te_initiated; but if the first exon
+     leaves at an annotated splice donor (same strand, +/- tolerance) ->
+     the annotation's own splicing with only the 5' end in the TE (a
+     5'-truncated assembly starting in an annotated exon that holds a TE,
+     or an exon extended upstream into one) ->
+     annotated_exon_extended_into_te. On simulated data (TEpipe_benchmark)
+     no planted TE-initiated transcript left its TE exon at an annotated
+     donor; 30 (main) and 41 (long-read) false te_initiated calls did.
   3. TSS-in-TE as above, no downstream exon matches any annotated gene ->
      te_initiated_intergenic (a fully novel, TE-driven transcript)
   4. (else) last exon overlaps a TE, an earlier exon matches an annotated
@@ -263,12 +270,16 @@ def novel_te_bases(te_s, te_e, exon_s, exon_e, exons_track, chrom, strand):
     return (e - s) - covered
 
 
-def annotated_acceptor(exon_s, exon_e, strand, exons_track, chrom, tol):
-    """True if the exon's 5' boundary (its splice acceptor: start on "+", end
-    on "-") is an annotated exon's 5' boundary on the same strand, +/- tol."""
-    acc = exon_s if strand == "+" else exon_e
-    for s, e, extra in overlapping(exons_track, chrom, acc - tol - 1, acc + tol + 1):
-        if extra[2] == strand and abs((s if strand == "+" else e) - acc) <= tol:
+def annotated_splice_site(exon_s, exon_e, strand, exons_track, chrom, tol,
+                          side):
+    """True if the exon's splice site on `side` -- "acceptor" (its 5'
+    boundary: start on "+", end on "-") or "donor" (its 3' boundary: end on
+    "+", start on "-") -- is the same boundary of an annotated exon on the
+    same strand, +/- tol."""
+    use_start = (side == "acceptor") == (strand == "+")
+    pos = exon_s if use_start else exon_e
+    for s, e, extra in overlapping(exons_track, chrom, pos - tol - 1, pos + tol + 1):
+        if extra[2] == strand and abs((s if use_start else e) - pos) <= tol:
             return True
     return False
 
@@ -419,8 +430,19 @@ def main():
                 # exon -- an annotated promoter with an embedded TE, not a
                 # novel TE-driven transcript.
                 chimera_type = ANNOTATED_PROMOTER
+            elif matched_gene_id == ".":
+                chimera_type = "te_initiated_intergenic"
+            elif annotated_splice_site(first_s, first_e, strand, exons_track,
+                                       chrom, tol, "donor"):
+                # The TE first exon leaves at an annotated donor: the
+                # annotation's own splicing with only the 5' end new -- on
+                # simulated data a 5'-truncated assembly of the gene starting
+                # in an annotated internal exon that holds a TE, never a
+                # planted TE-initiated transcript (its junction out of the
+                # TE is new).
+                chimera_type = ANNOTATED_EXON_EXTENSION
             else:
-                chimera_type = "te_initiated" if matched_gene_id != "." else "te_initiated_intergenic"
+                chimera_type = "te_initiated"
         elif te_last_hits:
             te_id, _, te_strand, te_fam, te_cls, te_sub = te_last_hits[0][2]
             te_bounds = te_last_hits[0][:2]
@@ -460,8 +482,8 @@ def main():
                             break
                 if annotated_last:
                     chimera_type = ANNOTATED_TERMINAL_EXON
-                elif annotated_acceptor(last_s, last_e, strand, exons_track,
-                                        chrom, tol):
+                elif annotated_splice_site(last_s, last_e, strand, exons_track,
+                                           chrom, tol, "acceptor"):
                     chimera_type = ANNOTATED_EXON_EXTENSION
                 else:
                     chimera_type = "te_terminated"
