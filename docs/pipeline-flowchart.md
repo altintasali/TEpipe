@@ -59,6 +59,7 @@ flowchart LR
         chimera_chimeric_reads_qc["junction QC"]
         chimera_chimeric_reads_qc_barplot["junction QC barplot"]
         chimera_chimeric_reads_highlights["read-screen notes (blind spot + counts)"]
+        chimera_te_mappability["TE copy mappability (STAR, 50-mers)"]
         chimera_evidence["unified gene-TE evidence catalogue"]
         chimera_evidence_guide["how to weigh the evidence + composition"]
         chimera_candidates_table["candidate list (sortable table)"]
@@ -103,6 +104,7 @@ flowchart LR
     annotation_to_bed --> chimera_evidence
     annotation_to_bed --> chimera_splice_junctions_aggregate_counts
     annotation_to_bed --> chimera_splice_junctions_classify
+    annotation_to_bed --> chimera_te_mappability
     benchmark_summary --> multiqc
     cat_fastq --> fastqc_raw
     cat_fastq --> trim_galore_pe
@@ -111,6 +113,7 @@ flowchart LR
     chimera_assembly_classify --> chimera_assembly_cross_evidence
     chimera_assembly_classify --> chimera_assembly_quantify
     chimera_assembly_classify --> chimera_evidence
+    chimera_assembly_classify --> chimera_te_mappability
     chimera_assembly_cross_evidence --> chimera_assembly_igv_bed
     chimera_assembly_cross_evidence --> chimera_assembly_summary_mqc
     chimera_assembly_qc_transform --> chimera_assembly_qc
@@ -124,6 +127,7 @@ flowchart LR
     chimera_chimeric_reads_counts --> chimera_chimeric_reads_highlights
     chimera_chimeric_reads_counts --> chimera_chimeric_reads_sample_qc_transform
     chimera_chimeric_reads_counts --> chimera_evidence
+    chimera_chimeric_reads_counts --> chimera_te_mappability
     chimera_chimeric_reads_qc --> chimera_chimeric_reads_qc_barplot
     chimera_chimeric_reads_qc --> chimera_chimeric_reads_te_type
     chimera_chimeric_reads_sample_qc_transform --> chimera_chimeric_reads_sample_qc
@@ -137,7 +141,9 @@ flowchart LR
     chimera_splice_junctions_counts --> chimera_splice_junctions_aggregate_counts
     chimera_splice_junctions_counts --> chimera_splice_junctions_qc_transform
     chimera_splice_junctions_counts --> chimera_splice_junctions_summary_mqc
+    chimera_splice_junctions_counts --> chimera_te_mappability
     chimera_splice_junctions_qc_transform --> chimera_splice_junctions_qc
+    chimera_te_mappability --> chimera_evidence
     chimera_telocal_annotate --> chimera_chimeric_reads_counts
     chimera_telocal_index --> chimera_telocal_annotate
     determine_strandedness --> chimera_chimeric_reads_classify
@@ -179,6 +185,7 @@ flowchart LR
     star_align_pass1 --> star_merge_junctions
     star_filter_primary --> tecount
     star_filter_primary --> telocal
+    star_index --> chimera_te_mappability
     star_index --> star_align
     star_index --> star_align_for_assembly
     star_index --> star_align_pass1

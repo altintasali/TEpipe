@@ -134,6 +134,21 @@ counted:
                        readable together with te_position -- each position
                        has its own background orientation mix.
 
+How uniquely reads can place on the TE copy, from the reference alone
+(--te-mappability; "." when not given). Reported, never counted or
+filtered on:
+
+  te_mappability       the fraction of the copy's 50-mers STAR maps exactly
+                       once in the genome (chimera_te_mappability.py)
+  te_mappability_bin   unique (>= 0.8), moderate (>= 0.2), repetitive (< 0.2).
+                       On simulated data (TEpipe_benchmark) calls on
+                       repetitive copies were right 0.47 of the time vs 0.90
+                       on unique ones -- mostly assembly-only calls with no
+                       junction read, on paralogous genes: reads from a
+                       near-identical copy assembled at the wrong one. A
+                       repetitive copy with no junction read (sj_reads 0) is
+                       the combination to look at twice.
+
 SJ mapping quality, from the pair's SJ chimera calls only ("." when the SJ
 screen did not call it). Reads from young TE families map to many copies, and
 spurious junctions arise there. Signals, never filters or scores:
@@ -268,6 +283,7 @@ def te_vs_gene(gene, te, gene_exons):
 OUT_COLUMNS = [
     "gene_id", "te_id", "te_subfamily", "te_family", "te_class",
     "te_position", "te_gene_distance_bp", "te_orientation",
+    "te_mappability", "te_mappability_bin",
     "found_by", "n_screens", "chimera_status",
     "screen_evidence", "n_screen_evidence",
     "corroboration", "n_corroboration",
@@ -321,8 +337,16 @@ def main():
                          "te_position / te_gene_distance_bp / te_orientation)")
     ap.add_argument("--exons", default=None, help="results/reference/exons.bed")
     ap.add_argument("--te", default=None, help="results/reference/te.bed")
+    ap.add_argument("--te-mappability", default=None,
+                    help="results/chimera/te_mappability.tsv.gz "
+                         "(chimera_te_mappability.py): te_mappability columns")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
+
+    te_map = {}
+    if args.te_mappability:
+        for r in load(args.te_mappability):
+            te_map[r["te_id"]] = (r["te_mappability"], r["te_mappability_bin"])
 
     pairs = {}
 
@@ -544,6 +568,8 @@ def main():
             "te_position": te_position,
             "te_gene_distance_bp": te_dist,
             "te_orientation": te_orientation,
+            "te_mappability": te_map.get(te, (".", "."))[0],
+            "te_mappability_bin": te_map.get(te, (".", "."))[1],
             "found_by": found_by,
             "n_screens": n_screens,
             "chimera_status": "+".join(k for k in CALL_KINDS if k in p["kinds"]),

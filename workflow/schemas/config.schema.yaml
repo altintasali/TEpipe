@@ -511,6 +511,13 @@ properties:
                        write_gene_te_chimera_counts]
         required: [enabled, breakpoint_tolerance, min_unique_reads,
                    require_canonical, qc, outputs]
+      te_mappability:
+        type: boolean
+        description: >-
+          Add te_mappability / te_mappability_bin to candidates.tsv.gz: the
+          fraction of each called TE copy's 50-mers STAR maps uniquely with
+          the run's index (rule chimera_te_mappability, one extra STAR job).
+          Reported, not a filter. Default true.
     required: [chimeric_reads, assembly, splice_junctions]
 
   telocal:

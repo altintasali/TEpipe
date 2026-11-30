@@ -170,6 +170,24 @@ def signals(sj_require_canonical, star_two_pass=None):
             "mixed",
         ),
         (
+            "TE mappability",
+            "STAR (the run's genome index)",
+            "The share of the TE copy's 50-mers that STAR maps exactly once "
+            "in the genome (<code>te_mappability</code>, binned in "
+            "<code>te_mappability_bin</code>: unique &ge; 0.8, moderate "
+            "&ge; 0.2, repetitive &lt; 0.2). From the reference alone, "
+            "not from the reads.",
+            "Reads from a copy with near-identical paralogs can be placed "
+            "on the wrong one, and a transcript assembled from them lands "
+            "on the wrong gene. On simulated data (TEpipe_benchmark) calls "
+            "on repetitive copies were right 0.47 of the time against 0.90 "
+            "on unique ones, and most of the wrong ones had no "
+            "splice-junction read. A repetitive copy with no SJ read is the "
+            "combination to check by hand. A signal, never a filter or a "
+            "score.",
+            "mixed",
+        ),
+        (
             "Screens / Found by",
             "STAR + StringTie + STAR (SJ.out.tab)",
             "How many of the 3 independent detection screens found this "

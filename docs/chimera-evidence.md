@@ -401,6 +401,19 @@ fold changes came out at the planted 4 (median |log2FC| 1.8-2.2), and 7 of
 own screen detected -- test both. On the long-read design either matrix
 found 0.74 of what the true counts allow.
 
+TE mappability, same data: the share of a TE copy's 50-mers STAR maps
+uniquely, for the planted segment and for the copy each call names. On
+repetitive copies (< 0.2) recall drops to 0.77 (vs 0.93 on unique ones),
+and precision drops further, to 0.47 (vs 0.90): they carry 11% of the
+branch's calls and 36% of its false ones. Those false calls are mostly
+assembly-only, with no junction read, on paralogous genes (MT2C_Mm,
+RLTR26_Mus, RMER19A copies): multi-mapped reads assembled at the wrong
+copy. Leaving out calls on a repetitive copy with no SJ read would drop
+16-33 false calls per run for 5-10 true ones (precision +0.03-0.04). The
+candidates table now carries `te_mappability` / `te_mappability_bin`
+(rule `chimera_te_mappability`) so that combination can be seen; it is
+reported, not filtered on.
+
 ## Not yet measured
 
 - **SJ-screen agreement** as such (the orientation result above shows

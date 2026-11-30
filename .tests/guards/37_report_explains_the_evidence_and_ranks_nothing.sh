@@ -66,10 +66,10 @@ for gone in ("chance rate", "6.7%", "10.2%", "19,503", "mouse run",
     check(gone not in b, f"guide must NOT contain the run-specific finding {gone!r} -- see docs/chimera-evidence.md")
 
 # every signal label from the Candidates table must be named, in the
-# Candidates table's own column order (TE orientation, Screens/Found by, CR
+# Candidates table's own column order (TE orientation, TE mappability, Screens/Found by, CR
 # motif, SJ motif, Assembly strand, Replicated, TElocal reads; Read depth last since
 # it spans both CR/SJ and is not evidence at all).
-order_labels = ["TE orientation", "Screens / Found by",
+order_labels = ["TE orientation", "TE mappability", "Screens / Found by",
                 "Status (novel / annotated / antisense)", "CR motif",
                 "CR max anchor", "SJ motif",
                 "SJ unique fraction / overhang",

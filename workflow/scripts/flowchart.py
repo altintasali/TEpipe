@@ -81,6 +81,7 @@ LABELS = {
     "chimera_chimeric_reads_qc": ("junction QC", "Chimera screen"),
     "chimera_chimeric_reads_qc_barplot": ("junction QC barplot", "Chimera screen"),
     "chimera_chimeric_reads_highlights": ("read-screen notes (blind spot + counts)", "Chimera screen"),
+    "chimera_te_mappability": ("TE copy mappability (STAR, 50-mers)", "Chimera screen"),
     "chimera_evidence": ("unified gene-TE evidence catalogue", "Chimera screen"),
     "chimera_evidence_guide": ("how to weigh the evidence + composition", "Chimera screen"),
     "chimera_candidates_table": ("candidate list (sortable table)", "Chimera screen"),

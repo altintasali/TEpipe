@@ -348,6 +348,12 @@ chimera:
       write_igv_bed: true
       write_counts_matrix: true
       write_gene_te_chimera_counts: true
+  # Per-copy TE mappability in candidates.tsv.gz (te_mappability,
+  # te_mappability_bin): the fraction of each called TE copy's 50-mers that
+  # STAR places uniquely, with the run's own index -- one extra STAR job.
+  # Reported, never a filter: on simulated data, calls on repetitive copies
+  # (< 0.2) were right about half as often as calls on unique ones.
+  te_mappability: true
 
 # Locus-level TE quantification (TElocal) -- a complement to TEcount's
 # subfamily-level quantification. TElocal resolves TEs per genomic instance

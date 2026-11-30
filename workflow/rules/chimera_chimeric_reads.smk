@@ -37,6 +37,9 @@ WRITE_IGV_BED = bool(config["chimera"]["chimeric_reads"]["outputs"]["write_igv_b
 WRITE_CANDIDATES_EXPLORER = bool(
     config["chimera"]["chimeric_reads"]["outputs"]["write_candidates_explorer"]
 )
+# Per-copy TE mappability for candidates.tsv.gz (rule chimera_te_mappability):
+# one extra STAR job that loads the index. On unless switched off.
+CHIMERA_TE_MAPPABILITY = bool(config["chimera"].get("te_mappability", True))
 # CHIMERA_CHIMERIC_READS_QC now lives in common/runtime.smk -- the assembly screen needs it
 # too, and this file is not included when the junction screen is off.
 
@@ -330,6 +333,58 @@ rule chimera_chimeric_reads_qc:
         "--table {input.table} --sample {params.sample} --out {output} > {log} 2>&1"
 
 
+rule chimera_te_mappability:
+    # How uniquely reads can place on each TE copy the screens named: the
+    # fraction of the copy's 50-mers STAR maps exactly once, with the run's
+    # own index (sequence read from it, so no FASTA). Feeds the te_mappability
+    # columns of candidates.tsv.gz -- reported, never a filter. One STAR job
+    # on a few million 50-mers: the cost is loading the index.
+    input:
+        # Declared so that EDITING the script re-runs the rule.
+        script=f"{SCRIPTS_DIR}/chimera_te_mappability.py",
+        gz_io=f"{SCRIPTS_DIR}/gz_io.py",
+        idx=STAR_INDEX_DIR,
+        te="results/reference/te.bed",
+        tables=[
+            "results/chimera/chimeric_reads/te-gene-chimeras.tsv.gz",
+            *(["results/chimera/assembly/transcripts.tsv.gz"]
+              if CHIMERA_ASSEMBLY_ENABLED else []),
+            *(["results/chimera/splice_junctions/te-gene-junctions.tsv.gz"]
+              if CHIMERA_SPLICE_JUNCTIONS_ENABLED else []),
+        ],
+    output:
+        "results/chimera/te_mappability.tsv.gz",
+    params:
+        tmpdir="results/chimera/te_mappability_tmp",
+    threads: get_resources("chimera_te_mappability")["threads"]
+    resources:
+        mem_mb=get_resources("chimera_te_mappability")["mem_mb"],
+        runtime=get_resources("chimera_te_mappability")["runtime"],
+    benchmark:
+        "results/pipeline_info/benchmarks/chimera_te_mappability/chimera_te_mappability.txt",
+    log:
+        "results/pipeline_info/logs/chimera_chimeric_reads/te_mappability.log",
+    conda:
+        STAR_ENV
+    shell:
+        # STAR's known benign exit-time crash (see star_align) is tolerated
+        # when the SAM is complete (Log.final.out says ALL DONE).
+        "rm -rf {params.tmpdir} && mkdir -p {params.tmpdir} && "
+        "trap 'rm -rf {params.tmpdir}' EXIT; "
+        "python3 {input.script} kmers --tables {input.tables} --te {input.te} "
+        "--star-index {input.idx} --fasta-out {params.tmpdir}/kmers.fa "
+        "--regions-out {params.tmpdir}/regions.tsv > {log} 2>&1 && "
+        "(STAR --runThreadN {threads} --genomeDir {input.idx} "
+        "--readFilesIn {params.tmpdir}/kmers.fa --outFileNamePrefix {params.tmpdir}/ "
+        "--outTmpDir {params.tmpdir}/STARtmp --outSAMtype SAM --outSAMattributes NH "
+        "--alignEndsType EndToEnd --alignIntronMax 1 --outFilterMultimapNmax 100 "
+        "--outFilterMismatchNmax 0 --outSAMunmapped None --outSAMmultNmax 1 "
+        "--seedSearchStartLmax 25 >> {log} 2>&1 "
+        "|| grep -q 'ALL DONE!' {params.tmpdir}/Log.final.out) && "
+        "python3 {input.script} score --regions {params.tmpdir}/regions.tsv "
+        "--sam {params.tmpdir}/Aligned.out.sam --out {output} >> {log} 2>&1"
+
+
 rule chimera_evidence:
     # The unified gene-TE candidate catalogue: one row per (gene, TE
     # insertion) pair with every line of evidence either screen produced, and
@@ -363,6 +418,8 @@ rule chimera_evidence:
            if CHIMERA_ASSEMBLY_ENABLED else {}),
         **({"sj": "results/chimera/splice_junctions/te-gene-junctions.tsv.gz"}
            if CHIMERA_SPLICE_JUNCTIONS_ENABLED else {}),
+        **({"te_mappability": "results/chimera/te_mappability.tsv.gz"}
+           if CHIMERA_TE_MAPPABILITY else {}),
     output:
         "results/chimera/candidates.tsv.gz",
     params:
@@ -375,6 +432,10 @@ rule chimera_evidence:
             "--sj results/chimera/splice_junctions/te-gene-junctions.tsv.gz"
             if CHIMERA_SPLICE_JUNCTIONS_ENABLED else ""
         ),
+        te_mappability=(
+            "--te-mappability results/chimera/te_mappability.tsv.gz"
+            if CHIMERA_TE_MAPPABILITY else ""
+        ),
     threads: get_resources("chimera_evidence")["threads"]
     resources:
         mem_mb=get_scaled_mem_mb("chimera_evidence"),
@@ -385,7 +446,7 @@ rule chimera_evidence:
         "results/pipeline_info/logs/chimera_chimeric_reads/chimera_evidence.log",
     shell:
         "python3 {input.script} "
-        "--junction {input.junction} {params.assembly} {params.sj} "
+        "--junction {input.junction} {params.assembly} {params.sj} {params.te_mappability} "
         "--cr-max-distance {params.cr_max_distance} "
         "--genes {input.genes} --exons {input.exons} --te {input.te} "
         "--out {output} > {log} 2>&1"

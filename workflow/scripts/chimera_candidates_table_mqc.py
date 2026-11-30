@@ -90,6 +90,13 @@ COLUMNS = [
     ("te_gene_distance_bp", "Distance",
      "Gap in bp between the TE and the gene's annotated span; 0 when the "
      "TE overlaps the gene (intronic / exonic).", "intna"),
+    ("te_mappability", "TE mappability",
+     "Share of this TE copy's 50-mers STAR maps exactly once in the genome "
+     "(0-1), from the reference alone. Reads from a repetitive copy (< 0.2) "
+     "can belong to a near-identical one: on simulated data calls on such "
+     "copies were right about half as often as on unique ones, mostly calls "
+     "with no SJ read -- a signal, not a filter; see the guide. Blank when "
+     "chimera.te_mappability is off.", "fracna"),
     ("n_screens", "Screens",
      "How many of the 3 independent detection screens (cr, assembly, sj) "
      "found this pair (1-3). Informational, derived from Found by.", "int"),

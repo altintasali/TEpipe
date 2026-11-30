@@ -513,6 +513,13 @@ resources:
     mem_mb: 500
     runtime: 30
 
+  chimera_te_mappability:
+    # One STAR run over the called TE copies' 50-mers (a few million): memory
+    # is the genome index, as for star_align; runtime a few minutes.
+    threads: 4
+    mem_mb: 40000
+    runtime: 60
+
   chimera_evidence:
     # Collapses both screens' tables to one row per (gene, TE) pair; holds
     # both in memory, so it scales with event count -> with cohort size.

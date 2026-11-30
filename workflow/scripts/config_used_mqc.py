@@ -140,6 +140,7 @@ def main(smk):
         "chimera.splice_junctions.require_canonical": str(config.get("chimera", {}).get("splice_junctions", {}).get("require_canonical", True)),
         "chimera.splice_junctions.qc.enabled": str(config.get("chimera", {}).get("splice_junctions", {}).get("qc", {}).get("enabled", False)),
         "chimera.splice_junctions.qc.pca_transform": config.get("chimera", {}).get("splice_junctions", {}).get("qc", {}).get("pca_transform", "vst"),
+        "chimera.te_mappability": str(config.get("chimera", {}).get("te_mappability", True)),
         "telocal.enabled": str(telocal_enabled),
         "telocal.locind": (
             "(auto-build from TE GTF)" if telocal_locind_auto in (True, "True", "")
