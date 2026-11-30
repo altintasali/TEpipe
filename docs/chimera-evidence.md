@@ -414,13 +414,57 @@ candidates table now carries `te_mappability` / `te_mappability_bin`
 (rule `chimera_te_mappability`) so that combination can be seen; it is
 reported, not filtered on.
 
+### Real data -- LRGASP mouse ES cells against long-read isoforms (TEpipe_benchmark)
+
+This branch on the LRGASP mouse ES Illumina reads (3 PE libraries), scored
+against ENCODE4 long-read transcript models of the same cells. A call is
+supported when an ES long-read isoform has an exon on the called TE copy
+and another on a same-strand exon of the gene. Long reads miss weakly
+expressed transcripts, so support is a lower bound on precision; recall is
+over the 347 ES long-read TE-gene isoforms (TPM >= 1) not in GENCODE.
+
+Recall is 0.87, as in the simulation (SJ screen 0.79, assembly 0.55, CR
+0.01; te_terminated again the weakest type, 0.54). 0.20 of the 11,101
+novel calls are supported, and the difference from the simulation is a
+tail it lacks: 62% of calls rest on 1-2 junction reads, 8% of those
+supported. Supported fraction by group:
+
+| Calls | n | supported |
+|---|---|---|
+| SJ only | 9,413 | 0.13 |
+| CR only | 569 | 0.53 |
+| Assembly + SJ | 547 | 0.68 |
+| CR + assembly (+/- SJ) | 253 | 0.97 |
+| SJ reads 1-2 / 3-5 / 6-20 / > 20 | 6,857 / 1,185 / 1,110 / 897 | 0.08 / 0.14 / 0.29 / 0.71 |
+| no junction read, unique / repetitive copy | 758 / 112 | 0.67 / 0.16 |
+
+What a filter on these columns would buy (supported / recall, calls kept):
+
+| Keep a call if | |
+|---|---|
+| (no filter) | 0.20 / 0.87 (11,101) |
+| Screens >= 2 | 0.77 / 0.46 (848) |
+| seen in >= 2 samples | 0.32 / 0.75 (3,597) |
+| SJ-only calls have >= 3 junction reads | 0.40 / 0.85 (4,380) |
+| SJ-only calls have >= 5 junction reads | 0.48 / 0.84 (3,484) |
+| SJ-only calls have >= 10 junction reads | 0.57 / 0.82 (2,692) |
+
+So on real data the junction-read count of SJ-only calls carries most of
+the precision for little recall; Screens >= 2 and sample recurrence are
+precise but drop a quarter to half of what is recoverable. There is no
+knee in the read threshold, and the pipeline still does not apply one: the
+right cut depends on the use (candidate discovery vs. a short list to
+validate). Sorting the Candidates table on SJ reads within SJ-only rows is
+the practical way to read it.
+
 ## Not yet measured
 
 - **SJ-screen agreement** as such (the orientation result above shows
   agreement tracking real signal, but agreement was not measured against
   a chance rate the way the CR+assembly comparison was).
 - **Three-screen agreement** (`n_screens == 3`).
-- **Any of the above on a second cohort.**
+- **Any of the above on a second cohort** with a long-read reference beyond
+  LRGASP ES cells (one cell type, 3 libraries).
 - **Condition-aware replication** -- whether `Replicated` (seen in more than
   one sample) means something different when the samples span different
   experimental conditions vs. technical replicates of the same one.
@@ -449,8 +493,9 @@ pipeline asserts.
 
 ## Next step
 
-None of the above is enough to change how any signal is weighted, used as a
-filter, or combined with any other. The next step is a dedicated analysis on
-real project data -- ideally without the chimeric-reads-screen restriction
-that limited every measurement above -- before any of it goes into the
-pipeline's own logic rather than this document.
+The simulated and LRGASP measurements agree on direction (junction reads,
+screen agreement and recurrence separate supported calls; repetitive copies
+without junction reads do not hold up), but one real cell type is not
+enough to fix a threshold in the pipeline's own logic. The next step is the
+same measurement on a second real dataset with long-read support before any
+of it moves from this document into a default.
