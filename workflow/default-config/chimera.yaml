@@ -77,6 +77,10 @@ chimera:
     # breakpoint_tolerance is a bigger concern for your TE library than
     # false positives).
     require_tss_in_te: true
+    # StringTie --merge drops an input transcript below this TPM and FPKM
+    # (its -T / -F, StringTie's default 1). Lower it to keep weakly
+    # expressed novel structures that individual samples assembled.
+    merge_min_expression: 1
     outputs:
       write_igv_bed: true
       write_gene_te_chimera_counts: true

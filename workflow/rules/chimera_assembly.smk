@@ -234,6 +234,8 @@ rule stringtie_merge:
         gtfs=expand("results/chimera/assembly/per_sample/assembly/{sample}.gtf", sample=SAMPLES),
     output:
         merged="results/chimera/assembly/stringtie_merge.gtf",
+    params:
+        min_expr=config["chimera"]["assembly"].get("merge_min_expression", 1),
     threads: get_resources("stringtie_merge")["threads"]
     resources:
         mem_mb=get_scaled_mem_mb("stringtie_merge"),
@@ -245,7 +247,8 @@ rule stringtie_merge:
     conda:
         STRINGTIE_ENV
     shell:
-        "stringtie --merge -o {output.merged} {input.gtfs} > {log} 2>&1"
+        "stringtie --merge -T {params.min_expr} -F {params.min_expr} "
+        "-o {output.merged} {input.gtfs} > {log} 2>&1"
 
 
 rule stringtie_requantify:

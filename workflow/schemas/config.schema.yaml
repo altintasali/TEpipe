@@ -393,6 +393,14 @@ properties:
               first exon) to fall inside the TE (+/- breakpoint_tolerance)
               before calling te_initiated. Default true; set false to
               restore the looser any-overlap behavior.
+          merge_min_expression:
+            type: number
+            minimum: 0
+            description: >-
+              StringTie --merge drops an input transcript below this TPM
+              and FPKM (its -T and -F). Default 1, StringTie's own; lower
+              it to keep weakly expressed novel structures that individual
+              samples assembled.
           outputs:
             type: object
             additionalProperties: false

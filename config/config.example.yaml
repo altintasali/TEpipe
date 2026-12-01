@@ -305,6 +305,10 @@ chimera:
     # ordinary gene with a TE anywhere in its 5' UTR is not te_initiated.
     # Set false to restore the looser any-overlap behavior.
     require_tss_in_te: true
+    # StringTie --merge drops an input transcript whose TPM or FPKM is below
+    # this in every sample (its -T and -F; StringTie's own default is 1).
+    # Lower it to keep weakly expressed novel structures a sample assembled.
+    merge_min_expression: 1
     outputs:
       # Write a BED track (results/chimera/assembly/igv/candidates.bed)
       # spanning each candidate's TE-overlapping exon, colored by
