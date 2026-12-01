@@ -104,15 +104,29 @@ def get_resources(rule_name):
 
 
 def get_scaled_mem_mb(rule_name):
-    """Return *mem_mb* for *rule_name*, scaled by sample count.
+    """Return a *mem_mb* callable for *rule_name*, scaled by the experiment.
 
     Rules that accumulate per-sample data in memory (chimera_chimeric_reads_counts,
-    chimera_chimeric_reads_sample_qc_transform, tecount_counts, …) declare a ``mem_per_sample``
-    key in ``resources.yaml`` on top of the base ``mem_mb``.  This helper
-    computes ``base + per_sample × len(SAMPLES)`` so the SLURM allocation
-    grows automatically with the experiment size.  Rules without
-    ``mem_per_sample`` return the plain ``mem_mb`` value unchanged.
+    chimera_chimeric_reads_sample_qc_transform, tecount_counts, …) declare a
+    ``mem_per_sample`` key in ``resources.yaml`` on top of the base
+    ``mem_mb``, and optionally ``mem_per_input_mb`` (mem_mb per MB of the
+    rule's input files) where memory follows sequencing depth rather than
+    the sample count. The allocation is
+
+        max(mem_mb + mem_per_sample × n_samples,
+            mem_mb + mem_per_input_mb × input size in MB) × attempt
+
+    so it grows with the experiment, and a job that runs out of memory is
+    resubmitted with more (the SLURM profile sets restart-times). Rules
+    without the scaling keys get plain ``mem_mb × attempt``.
     """
     res = get_resources(rule_name)
     per_sample = RESOURCES.get(rule_name, {}).get("mem_per_sample", 0)
-    return res["mem_mb"] + per_sample * len(SAMPLES)
+    per_input_mb = RESOURCES.get(rule_name, {}).get("mem_per_input_mb", 0)
+    by_samples = res["mem_mb"] + per_sample * len(SAMPLES)
+
+    def mem_mb(wildcards, input, attempt):
+        by_input = res["mem_mb"] + per_input_mb * input.size_mb if per_input_mb else 0
+        return int(max(by_samples, by_input) * attempt)
+
+    return mem_mb

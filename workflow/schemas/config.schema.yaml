@@ -630,7 +630,15 @@ properties:
           description: >-
             Extra mem_mb per sample, for rules that hold per-sample data in
             memory. common.smk's get_scaled_mem_mb() allocates
-            mem_mb + mem_per_sample * len(SAMPLES).
+            mem_mb + mem_per_sample * len(SAMPLES) (or the
+            mem_per_input_mb term if larger), times the attempt number.
+        mem_per_input_mb:
+          type: number
+          minimum: 0
+          description: >-
+            Extra mem_mb per MB of the rule's input files, for rules whose
+            memory follows sequencing depth. get_scaled_mem_mb() uses the
+            larger of this and the per-sample term.
 
   outputs:
     type: object
