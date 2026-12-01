@@ -193,6 +193,16 @@ CHIMERA_SPLICE_JUNCTIONS_ENABLED = bool(
     config.get("chimera", {}).get("splice_junctions", {}).get("enabled", True)
 )
 
+# The SJ screen's second route to te_terminated (a new last exon running into
+# a TE just past its acceptor; chimera_splice_junctions_te_downstream.py).
+# Reads the coordinate-sorted BAMs the QC rules already keep.
+SJ_TE_DOWNSTREAM = (
+    config.get("chimera", {}).get("splice_junctions", {}).get("te_downstream", {})
+)
+SJ_TE_DOWNSTREAM_ENABLED = CHIMERA_SPLICE_JUNCTIONS_ENABLED and bool(
+    SJ_TE_DOWNSTREAM.get("enabled", True)
+)
+
 # Sample-QC thresholds for the chimera views (PCA / sample clustering). Lives
 # here, not in chimera_chimeric_reads.smk, because BOTH screens' QC views use it and
 # that file is included only when the junction screen is on -- referencing it

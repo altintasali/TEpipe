@@ -202,6 +202,46 @@ rule chimera_splice_junctions_summary_mqc:
         "--out-te-type {output.te_type} > {log} 2>&1"
 
 
+if SJ_TE_DOWNSTREAM_ENABLED:
+
+    rule chimera_splice_junctions_te_downstream:
+        # The SJ screen's second route to te_terminated: a gene_to_other
+        # junction (acceptor on no annotated exon or TE) whose new last exon
+        # runs, by read coverage, into a TE copy just downstream. Its output
+        # is merged into all_events / te-gene-junctions by the counts rule
+        # below (direction gene_to_te_downstream, chimera_type te_terminated).
+        # See the script's docstring and docs/chimera-evidence.md.
+        input:
+            # Declared so that EDITING the script re-runs the rule.
+            script=f"{SCRIPTS_DIR}/chimera_splice_junctions_te_downstream.py",
+            # local modules the script imports -- editing them must re-run this
+            gz_io=f"{SCRIPTS_DIR}/gz_io.py",
+            tables=chimera_splice_junctions_counts_input(),
+            te="results/reference/te.bed",
+            bams=expand("results/star/{sample}_Aligned.sortedByCoord.out.bam", sample=SAMPLES),
+            bais=expand("results/star/{sample}_Aligned.sortedByCoord.out.bam.bai", sample=SAMPLES),
+        output:
+            "results/chimera/splice_junctions/te_downstream_events.tsv.gz",
+        params:
+            max_distance=SJ_TE_DOWNSTREAM.get("max_distance", 2000),
+            min_reads=SJ_TE_DOWNSTREAM.get("min_reads", 5),
+            min_te_exon_ratio=SJ_TE_DOWNSTREAM.get("min_te_exon_ratio", 0.5),
+            min_gap_depth=SJ_TE_DOWNSTREAM.get("min_gap_depth", 1),
+        threads: get_resources("chimera_splice_junctions_te_downstream")["threads"]
+        resources:
+            mem_mb=get_scaled_mem_mb("chimera_splice_junctions_te_downstream"),
+            runtime=get_resources("chimera_splice_junctions_te_downstream")["runtime"],
+        benchmark:
+            "results/pipeline_info/benchmarks/chimera_splice_junctions_te_downstream/chimera_splice_junctions_te_downstream.txt",
+        log:
+            "results/pipeline_info/logs/chimera_splice_junctions/te_downstream.log",
+        shell:
+            "python3 {input.script} --tables {input.tables} --te-bed {input.te} "
+            "--bams {input.bams} --max-distance {params.max_distance} "
+            "--min-reads {params.min_reads} --min-te-exon-ratio {params.min_te_exon_ratio} "
+            "--min-gap-depth {params.min_gap_depth} --out {output} > {log} 2>&1"
+
+
 rule chimera_splice_junctions_counts:
     # Merges every sample's junction table into the all-events catalog, the
     # event x sample raw-counts matrix (STAR's own unique_reads per
@@ -216,6 +256,8 @@ rule chimera_splice_junctions_counts:
         helper=f"{SCRIPTS_DIR}/chimera_exon_context.py",
         gz_io=f"{SCRIPTS_DIR}/gz_io.py",
         tables=chimera_splice_junctions_counts_input(),
+        **({"te_downstream": "results/chimera/splice_junctions/te_downstream_events.tsv.gz"}
+           if SJ_TE_DOWNSTREAM_ENABLED else {}),
     output:
         events="results/chimera/splice_junctions/all_events.tsv.gz",
         te_events="results/chimera/splice_junctions/te-gene-junctions.tsv.gz",
@@ -228,6 +270,10 @@ rule chimera_splice_junctions_counts:
             "--out-counts results/chimera/splice_junctions/counts_matrix.tsv.gz "
             "--out-cpm results/chimera/splice_junctions/cpm_matrix.tsv.gz"
             if WRITE_SPLICE_JUNCTIONS_COUNTS else ""
+        ),
+        te_downstream=(
+            "--te-downstream results/chimera/splice_junctions/te_downstream_events.tsv.gz"
+            if SJ_TE_DOWNSTREAM_ENABLED else ""
         ),
     threads: get_resources("chimera_splice_junctions_counts")["threads"]
     resources:
@@ -243,6 +289,7 @@ rule chimera_splice_junctions_counts:
         "--sample-names {params.sample_names} "
         "--out-events {output.events} "
         "--out-te-events {output.te_events} "
+        "{params.te_downstream} "
         "{params.counts_flag} > {log} 2>&1"
 
 

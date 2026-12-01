@@ -344,6 +344,15 @@ chimera:
     # screen's strand call on unstranded data comes from STAR's own
     # motif-based inference, which only exists for canonical junctions.
     require_canonical: true
+    # Second route to te_terminated: a novel junction into a new last exon
+    # whose read coverage runs on into a TE copy just downstream (direction
+    # gene_to_te_downstream). Reads the coordinate-sorted BAMs.
+    te_downstream:
+      enabled: true
+      max_distance: 2000
+      min_reads: 5
+      min_te_exon_ratio: 0.5
+      min_gap_depth: 1
     qc:
       # Sample-QC OFF by default -- same reasoning as
       # chimera.chimeric_reads.qc.enabled above.

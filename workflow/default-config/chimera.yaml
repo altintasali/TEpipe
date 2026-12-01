@@ -100,6 +100,19 @@ chimera:
     # junctions -- so keeping non-canonical rows here mostly adds noise
     # without adding a usable strand signal.
     require_canonical: true
+    # Second route to te_terminated: a novel junction into a new last exon
+    # (acceptor on no annotated exon or TE) whose read coverage runs on into
+    # a TE copy just downstream names that TE (direction
+    # gene_to_te_downstream in te-gene-junctions.tsv.gz). Many te_terminated
+    # transcripts end this way -- the acceptor just upstream of the TE, which
+    # supplies the 3' end -- and the gene -> TE route cannot see them. Reads
+    # the coordinate-sorted BAMs.
+    te_downstream:
+      enabled: true
+      max_distance: 2000       # bp from the acceptor to the TE
+      min_reads: 5             # unique junction reads, summed over samples
+      min_te_exon_ratio: 0.5   # TE mean depth / new exon's first 50 bp
+      min_gap_depth: 1         # lowest depth allowed between acceptor and TE
     qc:
       # Sample-QC OFF by default -- same reasoning as chimera.chimeric_reads.qc
       # above.

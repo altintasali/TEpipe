@@ -462,6 +462,40 @@ properties:
               require_canonical -- since this screen's strand call
               on unstranded data depends on STAR's own motif-based
               inference, which only exists for canonical junctions.
+          te_downstream:
+            type: object
+            additionalProperties: false
+            description: >-
+              Second route to te_terminated: a novel junction into a new
+              last exon (acceptor on no annotated exon or TE) whose read
+              coverage, pooled over the sorted BAMs, runs on into a TE copy
+              just downstream names that TE (direction
+              gene_to_te_downstream, chimera_type te_terminated). See
+              chimera_splice_junctions_te_downstream.py.
+            properties:
+              enabled:
+                type: boolean
+                description: Default true.
+              max_distance:
+                type: integer
+                minimum: 0
+                description: Largest acceptor-to-TE distance (bp). Default 2000.
+              min_reads:
+                type: integer
+                minimum: 1
+                description: Unique junction reads summed over samples. Default 5.
+              min_te_exon_ratio:
+                type: number
+                minimum: 0
+                description: >-
+                  TE mean depth / mean depth of the new exon's first 50 bp.
+                  Default 0.5.
+              min_gap_depth:
+                type: number
+                minimum: 0
+                description: >-
+                  Lowest read depth allowed between the acceptor and the TE.
+                  Default 1.
           qc:
             type: object
             additionalProperties: false

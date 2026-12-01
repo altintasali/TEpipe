@@ -402,6 +402,15 @@ resources:
     mem_mb: 2000
     runtime: 30
 
+  chimera_splice_junctions_te_downstream:
+    # pysam pileup over every sample's sorted BAM, only at the few hundred to
+    # few thousand candidate junctions. 4 deep samples (51-88M read pairs):
+    # 5 min, 1.9 GB peak. Runtime grows with the sample count.
+    threads: 1
+    mem_mb: 4000
+    mem_per_sample: 100
+    runtime: 120
+
   chimera_splice_junctions_counts:
     # Merging per-sample junction tables; single-threaded python (2nd
     # thread reserved as scheduler headroom), same shape as

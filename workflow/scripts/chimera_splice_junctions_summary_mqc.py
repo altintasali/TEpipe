@@ -127,6 +127,9 @@ def main():
         d: sum(1 for r in cohort_rows if r.get("direction") == d)
         for d in DIRECTIONS
     }
+    # cohort-level only: assigned after merging samples, from read coverage
+    # (chimera_splice_junctions_te_downstream.py), so not in the per-sample tables
+    n_downstream = sum(1 for r in cohort_rows if r.get("direction") == "gene_to_te_downstream")
 
     highlights_doc = {
         "id": "chimera_splice_junctions_highlights",
@@ -141,7 +144,10 @@ def main():
                 f"junctions (SJ.out.tab), by direction. This cohort "
                 f"produced <strong>{n_cohort_total:,}</strong> unique "
                 f"gene↔TE junctions ({n_cohort_by_dir['gene_to_te']:,} "
-                f"gene_to_te, {n_cohort_by_dir['te_to_gene']:,} te_to_gene). "
+                f"gene_to_te, {n_cohort_by_dir['te_to_gene']:,} te_to_gene"
+                + (f", {n_downstream:,} gene_to_te_downstream: a new last exon "
+                   f"running into a TE just past its acceptor, typed "
+                   f"te_terminated" if n_downstream else "") + "). "
                 f"Canonical rate isn't plotted here: it's 100% by "
                 f"construction under the default config "
                 f"(require_canonical: true admits only canonical "
