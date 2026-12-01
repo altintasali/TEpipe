@@ -308,6 +308,10 @@ chimera:
     # StringTie --merge drops an input transcript whose TPM or FPKM is below
     # this in every sample (its -T and -F; StringTie's own default is 1).
     # Lower it to keep weakly expressed novel structures a sample assembled.
+    # On LRGASP mouse ES reads 0.3 raised recall 0.87 -> 0.89 (te_terminated
+    # 0.54 -> 0.64) but doubled the assembly screen's calls and cut their
+    # long-read support 0.64 -> 0.43, so "found by assembly" means less
+    # (docs/chimera-evidence.md). 0.3 for discovery; 1 keeps it a corroboration.
     merge_min_expression: 1
     outputs:
       # Write a BED track (results/chimera/assembly/igv/candidates.bed)

@@ -424,7 +424,8 @@ expressed transcripts, so support is a lower bound on precision; recall is
 over the 347 ES long-read TE-gene isoforms (TPM >= 1) not in GENCODE.
 
 Recall is 0.87, as in the simulation (SJ screen 0.79, assembly 0.55, CR
-0.01; te_terminated again the weakest type, 0.54). 0.20 of the 11,101
+0.01). te_terminated is the weakest type here (0.54) though not in the
+simulation (0.93): see below. 0.20 of the 11,101
 novel calls are supported, and the difference from the simulation is a
 tail it lacks: 62% of calls rest on 1-2 junction reads, 8% of those
 supported. Supported fraction by group:
@@ -456,6 +457,41 @@ knee in the read threshold, and the pipeline still does not apply one: the
 right cut depends on the use (candidate discovery vs. a short list to
 validate). Sorting the Candidates table on SJ reads within SJ-only rows is
 the practical way to read it.
+
+Why te_terminated is recovered less often on real data. In most of the 39
+long-read te_terminated isoforms the splice acceptor is outside the TE:
+the gene splices into a new last exon and the TE, often a B1/B2/B3 SINE,
+sits 0.1-2 kb further on and supplies the 3' end. The SJ screen cannot
+name such a TE by design (no junction touches it); only the assembly screen
+can, and it missed 27. In 10 of those a sample had assembled the novel
+junction but `stringtie --merge` dropped it under its 1 TPM / 1 FPKM floor
+(the same was true of 25 missed te_exonized and 15 te_initiated
+isoforms). One more was a transcript with TEs at both ends, reported by its
+first-exon TE only (one event per assembled transcript). Planted
+te_terminated chimeras splice into the TE itself, which is why the
+simulation did not show this.
+
+The merge floor is now `chimera.assembly.merge_min_expression` (default 1,
+StringTie's own). On the same reads:
+
+| merge floor | recall | te_terminated | novel calls | calls with assembly | supported |
+|---|---|---|---|---|---|
+| 1 (default) | 0.867 | 0.54 | 11,101 | 1,071 | 0.64 |
+| 0.3 | 0.885 | 0.64 | 11,484 | 2,001 | 0.43 |
+| 0 | 0.888 | 0.64 | 11,757 | 2,732 | 0.33 |
+
+A lower floor finds weakly expressed isoforms but lets about a thousand
+SJ-only calls pick up a weak assembled transcript, so "found by assembly"
+stops being the corroboration it is at the default (assembly + SJ calls
+0.68 supported at 1, 0.46 at 0.3). The default stays 1; 0.3 keeps almost
+all of the gain for discovery work.
+
+The CR screen recovered none of the planted chimeras and 0.01 of the
+long-read isoforms. That is by construction, not a sensitivity gap: STAR
+reports a read as chimeric only when one linear spliced alignment cannot
+explain it, and a cis splice into or out of a TE is an ordinary spliced
+alignment. Its calls are well supported (0.53 alone, 0.97 with assembly)
+because the gene-TE pairs it names also carry other evidence.
 
 ## Not yet measured
 
