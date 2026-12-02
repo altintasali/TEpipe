@@ -19,7 +19,8 @@ Outputs:
                    count for that junction (0 where a sample never had this
                    junction). Written when --out-counts is given. Rows are
                    restricted to gene<->TE events (direction gene_to_te /
-                   te_to_gene / gene_to_te_downstream) -- see "Why the matrix
+                   te_to_gene / gene_to_te_downstream /
+                   te_upstream_to_gene) -- see "Why the matrix
                    is TE-restricted" below.
   cpm_matrix.tsv   the same matrix, each column divided by that sample's
                    column total x 1e6 (CPM, not TPM -- a splice junction has
@@ -35,7 +36,8 @@ Outputs:
                    answers a different question and would silently break
                    comparability with chimera_chimeric_reads_counts.py's CPM.
   te-gene-junctions.tsv  the all_events catalog filtered to gene<->TE events
-                   (direction gene_to_te / te_to_gene / gene_to_te_downstream),
+                   (direction gene_to_te / te_to_gene / gene_to_te_downstream /
+                   te_upstream_to_gene),
                    written when
                    --out-te-events is given. Same row set as counts_matrix/
                    cpm_matrix now cover.
@@ -85,11 +87,11 @@ ANNOTATION_COLUMNS = [
     "gene_id", "gene_strand", "te_id", "te_subfamily", "te_family",
     "te_class", "chimera_type", "te_initiated_detail", "antisense_flag",
     "library_strand", "transcript_strand", "gene_strand_match",
-    "gtf_annotated_intron", "te_downstream_distance_bp",
+    "gtf_annotated_intron", "te_downstream_distance_bp", "te_upstream_distance_bp",
 ]
 
 # directions whose events name a gene and a TE: the TE-restricted outputs
-TE_DIRECTIONS = ("gene_to_te", "te_to_gene", "gene_to_te_downstream")
+TE_DIRECTIONS = ("gene_to_te", "te_to_gene", "gene_to_te_downstream", "te_upstream_to_gene")
 
 
 def _int(value):
@@ -120,7 +122,8 @@ def main():
     ap.add_argument(
         "--out-te-events", required=False,
         help="Optional output: the all-events catalog filtered to gene<->TE "
-        "events (direction gene_to_te / te_to_gene / gene_to_te_downstream).",
+        "events (direction gene_to_te / te_to_gene / gene_to_te_downstream / "
+        "te_upstream_to_gene).",
     )
     ap.add_argument(
         "--te-downstream", required=False,
@@ -128,6 +131,13 @@ def main():
         "junctions whose new last exon runs into a TE just downstream. Those "
         "events get that TE, chimera_type te_terminated and direction "
         "gene_to_te_downstream.",
+    )
+    ap.add_argument(
+        "--te-upstream", required=False,
+        help="chimera_splice_junctions_te_downstream.py --route upstream output: "
+        "other_to_gene junctions whose new first exon starts in a TE just "
+        "upstream. Those events get that TE, chimera_type te_initiated and "
+        "direction te_upstream_to_gene.",
     )
     args = ap.parse_args()
 
@@ -157,20 +167,24 @@ def main():
             for eid, ev in events.items()):
         events[eid]["chimera_type"] = "te_exonized"
         events[eid]["te_initiated_detail"] = "."
-    if args.te_downstream:
-        n_tail = 0
-        for r in load(args.te_downstream):
+    for path, src, ctype, direction, dist in (
+            (args.te_downstream, "gene_to_other", "te_terminated", "gene_to_te_downstream",
+             "te_downstream_distance_bp"),
+            (args.te_upstream, "other_to_gene", "te_initiated", "te_upstream_to_gene",
+             "te_upstream_distance_bp")):
+        if not path:
+            continue
+        n = 0
+        for r in load(path):
             ev = events.get(r["event_id"])
-            if ev is None or ev.get("direction") != "gene_to_other":
+            if ev is None or ev.get("direction") != src:
                 continue
-            for col in ("te_id", "te_subfamily", "te_family", "te_class",
-                        "te_downstream_distance_bp"):
+            for col in ("te_id", "te_subfamily", "te_family", "te_class", dist):
                 ev[col] = r[col]
-            ev["chimera_type"] = "te_terminated"
-            ev["direction"] = "gene_to_te_downstream"
-            n_tail += 1
-        print(f"{n_tail} gene_to_other junctions typed te_terminated from a TE "
-              f"downstream of the acceptor ({args.te_downstream})")
+            ev["chimera_type"] = ctype
+            ev["direction"] = direction
+            n += 1
+        print(f"{n} {src} junctions typed {ctype} from a TE nearby ({path})")
     order = sorted(events, key=lambda e: (events[e]["sample"], e))
     te_order = [
         eid for eid in order

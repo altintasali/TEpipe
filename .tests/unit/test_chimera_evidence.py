@@ -155,3 +155,28 @@ def test_evidence_score(tmp_path):
     by = {r["gene_id"]: r["evidence_score"] for r in rows}
     assert by == {"G1": "1.5", "G2": "4.0", "G3": "2.5", "G4": "2.0"}
     assert [r["gene_id"] for r in rows] == ["G2", "G3", "G4", "G1"]
+
+
+def test_assembly_only_pair_with_a_nearer_gene_is_left_out(tmp_path):
+    """One TE copy assembled with three genes: the nearest keeps its pair, a
+    farther assembly-only pair is left out, a farther pair a junction screen
+    also found stays."""
+    genes = tmp_path / "genes.bed"
+    genes.write_text("chr1\t1000\t2000\tNEAR\t.\t+\nchr1\t100000\t110000\tFAR\t.\t+\n"
+                     "chr1\t200000\t210000\tFAR_CR\t.\t+\n")
+    exons = tmp_path / "exons.bed"
+    exons.write_text("chr1\t1000\t1200\tNEAR\t.\t+\nchr1\t100000\t100200\tFAR\t.\t+\n"
+                     "chr1\t200000\t200200\tFAR_CR\t.\t+\n")
+    te = tmp_path / "te.bed"
+    te.write_text("chr1\t3000\t3300\tT\t.\t+\tfam\tLINE\tsf\n")
+    j = gz(tmp_path / "j.tsv.gz", JUNCTION_HEADER + "j1\tFAR_CR\tT\tsf\tfam\tLINE\tyes\tte_initiated\tno\t1\t4\n")
+    a = gz(tmp_path / "a.tsv.gz", ASSEMBLY_HEADER + "tx1\tT\tsf\tfam\tLINE\tNEAR\tyes\tte_terminated\n"
+           "tx2\tT\tsf\tfam\tLINE\tFAR\tyes\tte_terminated\ntx3\tT\tsf\tfam\tLINE\tFAR_CR\tyes\tte_terminated\n")
+    out = tmp_path / "out.tsv.gz"
+    subprocess.run([sys.executable, str(SCRIPT), "--junction", str(j), "--assembly", str(a),
+                    "--genes", str(genes), "--exons", str(exons), "--te", str(te), "--out", str(out)],
+                   check=True, capture_output=True)
+    with gzip.open(out, "rt") as fh:
+        h = fh.readline().rstrip("\n").split("\t")
+        genes_kept = {dict(zip(h, l.rstrip("\n").split("\t")))["gene_id"] for l in fh}
+    assert genes_kept == {"NEAR", "FAR_CR"}

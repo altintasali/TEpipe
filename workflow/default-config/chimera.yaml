@@ -113,6 +113,17 @@ chimera:
       min_reads: 5             # unique junction reads, summed over samples
       min_te_exon_ratio: 0.5   # TE mean depth / new exon's first 50 bp
       min_gap_depth: 1         # lowest depth allowed between acceptor and TE
+    # The same route to te_initiated: a novel junction out of a new first
+    # exon (donor on no annotated exon or TE) whose coverage runs back to a
+    # TE copy just upstream names that TE (direction te_upstream_to_gene).
+    # Many te_initiated transcripts start in a TE and splice out a few
+    # hundred bp past it.
+    te_upstream:
+      enabled: true
+      max_distance: 2000       # bp from the TE to the donor
+      min_reads: 5             # unique junction reads, summed over samples
+      min_te_exon_ratio: 0.5   # TE mean depth / new exon's last 50 bp
+      min_gap_depth: 1         # lowest depth allowed between TE and donor
     qc:
       # Sample-QC OFF by default -- same reasoning as chimera.chimeric_reads.qc
       # above.

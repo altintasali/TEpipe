@@ -353,6 +353,15 @@ chimera:
       min_reads: 5
       min_te_exon_ratio: 0.5
       min_gap_depth: 1
+    # The same route to te_initiated: a novel junction out of a new first
+    # exon whose coverage runs back to a TE copy just upstream of the donor
+    # (direction te_upstream_to_gene).
+    te_upstream:
+      enabled: true
+      max_distance: 2000
+      min_reads: 5
+      min_te_exon_ratio: 0.5
+      min_gap_depth: 1
     qc:
       # Sample-QC OFF by default -- same reasoning as
       # chimera.chimeric_reads.qc.enabled above.

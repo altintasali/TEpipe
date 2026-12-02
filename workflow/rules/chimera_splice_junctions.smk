@@ -236,7 +236,46 @@ if SJ_TE_DOWNSTREAM_ENABLED:
         log:
             "results/pipeline_info/logs/chimera_splice_junctions/te_downstream.log",
         shell:
-            "python3 {input.script} --tables {input.tables} --te-bed {input.te} "
+            "python3 {input.script} --route downstream --tables {input.tables} --te-bed {input.te} "
+            "--bams {input.bams} --max-distance {params.max_distance} "
+            "--min-reads {params.min_reads} --min-te-exon-ratio {params.min_te_exon_ratio} "
+            "--min-gap-depth {params.min_gap_depth} --out {output} > {log} 2>&1"
+
+
+if SJ_TE_UPSTREAM_ENABLED:
+
+    rule chimera_splice_junctions_te_upstream:
+        # The SJ screen's second route to te_initiated: an other_to_gene
+        # junction (donor on no annotated exon or TE) whose new first exon
+        # runs back, by read coverage, to a TE copy just upstream. Merged by
+        # the counts rule below (direction te_upstream_to_gene, chimera_type
+        # te_initiated). Same script as te_downstream, --route upstream.
+        input:
+            # Declared so that EDITING the script re-runs the rule.
+            script=f"{SCRIPTS_DIR}/chimera_splice_junctions_te_downstream.py",
+            # local modules the script imports -- editing them must re-run this
+            gz_io=f"{SCRIPTS_DIR}/gz_io.py",
+            tables=chimera_splice_junctions_counts_input(),
+            te="results/reference/te.bed",
+            bams=expand("results/star/{sample}_Aligned.sortedByCoord.out.bam", sample=SAMPLES),
+            bais=expand("results/star/{sample}_Aligned.sortedByCoord.out.bam.bai", sample=SAMPLES),
+        output:
+            "results/chimera/splice_junctions/te_upstream_events.tsv.gz",
+        params:
+            max_distance=SJ_TE_UPSTREAM.get("max_distance", 2000),
+            min_reads=SJ_TE_UPSTREAM.get("min_reads", 5),
+            min_te_exon_ratio=SJ_TE_UPSTREAM.get("min_te_exon_ratio", 0.5),
+            min_gap_depth=SJ_TE_UPSTREAM.get("min_gap_depth", 1),
+        threads: get_resources("chimera_splice_junctions_te_upstream")["threads"]
+        resources:
+            mem_mb=get_scaled_mem_mb("chimera_splice_junctions_te_upstream"),
+            runtime=get_resources("chimera_splice_junctions_te_upstream")["runtime"],
+        benchmark:
+            "results/pipeline_info/benchmarks/chimera_splice_junctions_te_upstream/chimera_splice_junctions_te_upstream.txt",
+        log:
+            "results/pipeline_info/logs/chimera_splice_junctions/te_upstream.log",
+        shell:
+            "python3 {input.script} --route upstream --tables {input.tables} --te-bed {input.te} "
             "--bams {input.bams} --max-distance {params.max_distance} "
             "--min-reads {params.min_reads} --min-te-exon-ratio {params.min_te_exon_ratio} "
             "--min-gap-depth {params.min_gap_depth} --out {output} > {log} 2>&1"
@@ -258,6 +297,8 @@ rule chimera_splice_junctions_counts:
         tables=chimera_splice_junctions_counts_input(),
         **({"te_downstream": "results/chimera/splice_junctions/te_downstream_events.tsv.gz"}
            if SJ_TE_DOWNSTREAM_ENABLED else {}),
+        **({"te_upstream": "results/chimera/splice_junctions/te_upstream_events.tsv.gz"}
+           if SJ_TE_UPSTREAM_ENABLED else {}),
     output:
         events="results/chimera/splice_junctions/all_events.tsv.gz",
         te_events="results/chimera/splice_junctions/te-gene-junctions.tsv.gz",
@@ -275,6 +316,10 @@ rule chimera_splice_junctions_counts:
             "--te-downstream results/chimera/splice_junctions/te_downstream_events.tsv.gz"
             if SJ_TE_DOWNSTREAM_ENABLED else ""
         ),
+        te_upstream=(
+            "--te-upstream results/chimera/splice_junctions/te_upstream_events.tsv.gz"
+            if SJ_TE_UPSTREAM_ENABLED else ""
+        ),
     threads: get_resources("chimera_splice_junctions_counts")["threads"]
     resources:
         mem_mb=get_scaled_mem_mb("chimera_splice_junctions_counts"),
@@ -289,7 +334,7 @@ rule chimera_splice_junctions_counts:
         "--sample-names {params.sample_names} "
         "--out-events {output.events} "
         "--out-te-events {output.te_events} "
-        "{params.te_downstream} "
+        "{params.te_downstream} {params.te_upstream} "
         "{params.counts_flag} > {log} 2>&1"
 
 

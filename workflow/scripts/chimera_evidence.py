@@ -118,6 +118,10 @@ driving that gene -- and they turned tens of thousands of such pairs into
 "candidates". They are skipped here and stay in the chimeric-reads screen's
 own event tables.
 
+Assembly-only pairs that share their TE copy with a nearer gene the assembly
+screen also called are left out (logged): read-through transcripts joining
+upstream paralogs to a chimera's TE far away; see the comment at the drop.
+
 Where the TE sits relative to its gene, from the annotation alone (--genes /
 --exons / --te; all three columns are "." when those are not given or a
 pair's gene/TE is missing from them). Reported for every pair, never
@@ -619,6 +623,27 @@ def main():
             "sj_max_overhang": p["sj_max_overhang"] if in_sj else ".",
         })
 
+    # One TE copy, several genes, assembly only: StringTie can join the exons
+    # of upstream (often paralogous) genes, through multi-mapped reads, to a
+    # chimera's TE 100+ kb away, and each gene becomes a pair. When the
+    # assembly screen calls a TE copy for more than one gene, a pair found
+    # by assembly alone is kept only if its gene is the nearest of them to
+    # the TE (te_gene_distance_bp; needs --genes/--exons/--te). Pairs any
+    # junction screen found are always kept.
+    asm_genes = {}
+    for r in rows:
+        if "assembly" in r["found_by"].split("+"):
+            asm_genes.setdefault(r["te_id"], []).append(r)
+    drop = set()
+    for te, rs in asm_genes.items():
+        dists = [r["te_gene_distance_bp"] for r in rs]
+        if len(rs) < 2 or any(d == "." for d in dists):
+            continue
+        nearest = min(dists)
+        drop.update((r["gene_id"], te) for r in rs
+                    if r["found_by"] == "assembly" and r["te_gene_distance_bp"] > nearest)
+    rows = [r for r in rows if (r["gene_id"], r["te_id"]) not in drop]
+
     # Highest evidence_score first; gene/te break ties so two runs of the
     # same data produce byte-identical files.
     rows.sort(key=lambda r: (-r["evidence_score"], r["gene_id"], r["te_id"]))
@@ -644,6 +669,8 @@ def main():
           f"(chimera.chimeric_reads.max_gene_te_distance)")
     print(f"chimera evidence: {n_no_call} gene-TE pair(s) left out -- no "
           f"screen made a typed chimera call for them")
+    print(f"chimera evidence: {len(drop)} assembly-only pair(s) left out -- the "
+          f"same TE copy is assembled with a nearer gene")
 
 
 if __name__ == "__main__":

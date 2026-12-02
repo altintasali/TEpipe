@@ -411,6 +411,14 @@ resources:
     mem_per_sample: 100
     runtime: 120
 
+  chimera_splice_junctions_te_upstream:
+    # Same pileup as chimera_splice_junctions_te_downstream, at the
+    # other_to_gene junctions.
+    threads: 1
+    mem_mb: 4000
+    mem_per_sample: 100
+    runtime: 120
+
   chimera_splice_junctions_counts:
     # Merging per-sample junction tables; single-threaded python (2nd
     # thread reserved as scheduler headroom), same shape as

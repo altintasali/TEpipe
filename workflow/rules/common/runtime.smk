@@ -202,6 +202,14 @@ SJ_TE_DOWNSTREAM = (
 SJ_TE_DOWNSTREAM_ENABLED = CHIMERA_SPLICE_JUNCTIONS_ENABLED and bool(
     SJ_TE_DOWNSTREAM.get("enabled", True)
 )
+# ...and its route to te_initiated (a new first exon starting in a TE just
+# upstream of its donor; the same script, --route upstream).
+SJ_TE_UPSTREAM = (
+    config.get("chimera", {}).get("splice_junctions", {}).get("te_upstream", {})
+)
+SJ_TE_UPSTREAM_ENABLED = CHIMERA_SPLICE_JUNCTIONS_ENABLED and bool(
+    SJ_TE_UPSTREAM.get("enabled", True)
+)
 
 # Sample-QC thresholds for the chimera views (PCA / sample clustering). Lives
 # here, not in chimera_chimeric_reads.smk, because BOTH screens' QC views use it and

@@ -130,6 +130,7 @@ def main():
     # cohort-level only: assigned after merging samples, from read coverage
     # (chimera_splice_junctions_te_downstream.py), so not in the per-sample tables
     n_downstream = sum(1 for r in cohort_rows if r.get("direction") == "gene_to_te_downstream")
+    n_upstream = sum(1 for r in cohort_rows if r.get("direction") == "te_upstream_to_gene")
 
     highlights_doc = {
         "id": "chimera_splice_junctions_highlights",
@@ -147,7 +148,10 @@ def main():
                 f"gene_to_te, {n_cohort_by_dir['te_to_gene']:,} te_to_gene"
                 + (f", {n_downstream:,} gene_to_te_downstream: a new last exon "
                    f"running into a TE just past its acceptor, typed "
-                   f"te_terminated" if n_downstream else "") + "). "
+                   f"te_terminated" if n_downstream else "")
+                + (f", {n_upstream:,} te_upstream_to_gene: a new first exon "
+                   f"starting in a TE just upstream of its donor, typed "
+                   f"te_initiated" if n_upstream else "") + "). "
                 f"Canonical rate isn't plotted here: it's 100% by "
                 f"construction under the default config "
                 f"(require_canonical: true admits only canonical "
