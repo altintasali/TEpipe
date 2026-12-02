@@ -21,7 +21,7 @@ flowchart LR
     align --> rdev["Chimeras: split reads"]
     align --> asm["Chimeras: assembly<br/>(2nd STAR pass + StringTie)"]
     align --> sjdev["Chimeras: splice junctions"]
-    rdev --> cand["Gene-TE candidates<br/>(evidence, not a score)"]
+    rdev --> cand["Gene-TE candidates<br/>(evidence + one score)"]
     asm --> cand
     sjdev --> cand
     quant --> report["MultiQC report"]
@@ -65,8 +65,10 @@ The sample sheet has `sample`, `fastq_1`, `fastq_2`, `strandedness` and
   `results/telocal/` (per TE copy). Each has a `counts_matrix.tsv.gz` ready for
   DESeq2 or edgeR.
 - **Chimera candidates:** `results/chimera/candidates.tsv.gz` lists every
-  gene-TE pair with the evidence from all screens. `candidates_explorer.html`
-  is the same table, searchable and sortable in the browser.
+  gene-TE pair with the evidence from all screens, sorted by `evidence_score`
+  (junction reads, samples, assembled transcript; see
+  `docs/chimera-evidence.md`). `candidates_explorer.html` is the same table,
+  searchable and sortable in the browser.
 - **Chimera counts:** `gene_te_chimera_counts_matrix.tsv.gz` in
   `results/chimera/assembly/` and `results/chimera/splice_junctions/`, one
   column per sample, also ready for differential analysis with DESeq2 or edgeR.

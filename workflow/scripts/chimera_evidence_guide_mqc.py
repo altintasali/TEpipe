@@ -2,15 +2,13 @@
 """The report's guide to reading the gene-TE chimera evidence -- and nothing
 more than a guide.
 
-This pipeline does not rank chimera candidates. It used to: a four-tier
-confidence ladder, then three competing per-screen top-N tables, both
-removed for having no validated weighting (commits d927c8f, 0d04e43). The
-Candidates table above (chimera_candidates_table_mqc.py) is the sortable,
-unranked replacement -- every pair, every evidence column, ordered by
-Screens only, re-orderable by clicking any header. This section explains
-what each of that table's columns is worth and how to read it; it never
-lists a candidate pair itself, so it cannot become a second, differently
-ordered ranking.
+The Candidates table above (chimera_candidates_table_mqc.py) is sorted by
+Score, candidates.tsv.gz's evidence_score (chimera_evidence.py); a four-tier
+confidence ladder and three per-screen top-N tables were removed before it
+for having no validated weighting (commits d927c8f, 0d04e43). This section
+explains what each of that table's columns is worth and how to read it; it
+never lists a candidate pair itself, so it cannot become a second,
+differently ordered ranking.
 
 Project measurements that used to be hard-coded here -- numbers from one
 specific run, printed into every OTHER run's report regardless of species
@@ -425,8 +423,7 @@ def main():
         "section_name": "How to weigh this evidence",
         "description": (
             "What each line of chimera evidence is worth, and how to "
-            "read it -- click Help for the full signal-by-signal table. "
-            "No ranking is produced."
+            "read it -- click Help for the full signal-by-signal table."
         ),
         "helptext": guide_html(sj_require_canonical, args.star_two_pass),
         "plot_type": "html",

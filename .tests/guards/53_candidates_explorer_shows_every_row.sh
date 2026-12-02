@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Guard 53: the standalone candidates explorer shows every row and no score
+# Guard 53: the standalone candidates explorer shows every row, sorted by score
 #
-# Run on its own:   .tests/guards/53_candidates_explorer_shows_every_row_no_score.sh
+# Run on its own:   .tests/guards/53_candidates_explorer_shows_every_row.sh
 # Run all guards:   .tests/guards/run.sh
 set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -19,8 +19,9 @@ guard_init
 # chimera_candidates_matrix_totals.py's pre-summed output, when the
 # corresponding screen ran.
 #
-# Same non-ranking stance as guards 36/50: every evidence column is shown
-# as-is and no combined/weighted score is ever computed here.
+# Same order as guard 50's table: it opens sorted by Score (evidence_score),
+# computed from the columns for a table written before that column existed
+# (this fixture), and no confidence tier is added.
 mkdir -p "$T/exp"
 cols="gene_id\tte_id\tte_subfamily\tte_family\tte_class\tfound_by\tn_screens\tscreen_evidence\tn_screen_evidence\tcorroboration\tn_corroboration\tcr_events\tcr_reads\tcr_max_samples\tcr_canonical\tcr_chimera_types\ttelocal_active\ttelocal_count\ttelocal_locus\tassembly_transcripts\tassembly_chimera_types\tassembly_strand_match\tassembly_transcript_ids\tsj_events\tsj_reads\tsj_max_samples\tsj_canonical\tsj_chimera_types"
 {
@@ -226,7 +227,11 @@ check(not leaked,
       f"explorer opens sorted on a HIDDEN column index {leaked} -- "
       f"order={order_cols}, hidden={sorted(hidden_cols)}")
 check(len(order_cols) == 3,
-      f"expected exactly 3 sort keys (Screens, Gene, TE insertion); got {order_cols}")
+      f"expected exactly 3 sort keys (Score, Gene, TE insertion); got {order_cols}")
+m_c = re.search(r'"container":"(.*?)"(?=,")', h, re.DOTALL)
+heads = re.findall(r'<th[^>]*>([^<]+)<\\/th>', m_c.group(1)) if m_c else []
+check(bool(heads) and heads[order_cols[0]] == "Score",
+      f"explorer must open sorted on Score first; got column {order_cols[0]} of {heads}")
 sys.exit(0 if ok else 1)
 PY3
   then
@@ -300,11 +305,9 @@ PY
   if ! grep -qF "Helvetica" "$T/exp/out.html"; then
     echo "ERROR: injected font-family CSS missing"; FAIL=1
   fi
-  # anti-regression, same spirit as guards 36/50: no combined/weighted score
-  # column may ever appear here, only the raw per-column values.
-  if grep -oE '"[^"]*[Cc]onfidence[^"]*"|"[Rr]ank"|"[Ss]core"' "$T/exp/out.html" \
-       | grep -v '"score"'; then
-    echo "ERROR: a Confidence/Rank/Score-like column header was found -- this table must never carry a combined ranking"
+  # no confidence tier or rank column on top of Score
+  if grep -oE '"[^"]*[Cc]onfidence[^"]*"|"[Rr]ank"' "$T/exp/out.html"; then
+    echo "ERROR: a Confidence/Rank column header was found -- Score is the only ranking"
     FAIL=1
   fi
 fi

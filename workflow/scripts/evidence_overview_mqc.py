@@ -135,14 +135,14 @@ def main():
     # exist (the report's per-screen sections are now "Chimeric reads - what
     # this screen sees" / "Assembly - what this screen sees", describing each
     # screen's blind spots, not a candidate list -- see guard 38) and called
-    # the result "ranked", which the pipeline never does (guard 50). The
-    # actual unified, cross-screen, sortable-not-ranked candidate table is
-    # the "Candidates" section (chimera_candidates_table_mqc.py); one bullet
-    # covers both screens since they share that one table.
+    # the result "ranked". The unified, cross-screen candidate table is the
+    # "Candidates" section (chimera_candidates_table_mqc.py), sorted by the
+    # pair's evidence score; one bullet covers both screens since they share
+    # that one table.
     if chimeric_reads or assembly:
         steps.append(
             "<li>Open <em>Candidates</em> for the unified gene-TE junction "
-            "table (sortable by evidence count, not ranked) instead of the "
+            "table (sorted by each pair's evidence score) instead of the "
             "raw per-screen catalogs.</li>"
         )
     steps.append(

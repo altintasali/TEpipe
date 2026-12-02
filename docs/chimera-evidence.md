@@ -523,11 +523,8 @@ removed:
   three different verdicts.
 
 Ranking on an unvalidated weighting is worse than not ranking, because a
-rank or tier in a report is read as a verdict. The Candidates table
-(`chimera_candidates_table_mqc.py`) is the replacement: every pair, every
-evidence column, sorted by Screens only and re-sortable by clicking any
-other header -- a real count the reader can act on, not a score the
-pipeline asserts.
+rank or tier in a report is read as a verdict. Both were replaced by the
+evidence score below, which was tested before it was used.
 
 ## The evidence score
 
@@ -548,5 +545,6 @@ No tier or cutoff is drawn on it. Support rises smoothly with the score, so
 any cut would be arbitrary, and a tier reads as a verdict (see above). To
 shorten the list, take the top of the file or filter on the score.
 
-The Candidates table in the report and the candidates explorer still open
-sorted by Screens.
+The Candidates table in the report shows the pairs with the highest score,
+and it and the candidates explorer open sorted by it (the Score column);
+every other column still re-sorts on click.

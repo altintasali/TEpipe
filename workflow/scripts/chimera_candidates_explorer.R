@@ -20,15 +20,11 @@
 # extension) and the tooltip/font tweaks below are all bundled the same way
 # -- no CDN, nothing fetched at view time.
 #
-# Same non-ranking stance as the MultiQC table (chimera_candidates_table_mqc.py,
-# guards 36/50): every evidence column is shown exactly as chimera_evidence.py
-# wrote it, and NO combined/weighted "confidence" column is computed here --
-# ever. The table opens sorted by Screens desc, then Gene asc, then TE
-# insertion asc -- the same tie-break the MultiQC table's own defaultsort
-# uses, and (unlike the Screen evidence count / Corroboration count columns
-# it used to open sorted on) all three are visible by default, so what the
-# table opens sorted by matches what a reader can actually see. Screens is
-# a COUNT, not a score, and any column header re-sorts on click.
+# Same order as the MultiQC table (chimera_candidates_table_mqc.py) and
+# candidates.tsv.gz: it opens sorted by Score (evidence_score, see
+# chimera_evidence.py) desc, then Gene asc, then TE insertion asc -- all
+# three visible. Score ranks a pair's own evidence and is not a verdict; no
+# confidence tier is computed here, and any column header re-sorts on click.
 #
 # Two columns are new here and don't exist in candidates.tsv.gz: "Gene locus"
 # and "TE locus", a ready-to-paste IGV coordinate ("chr:start-end") for every
@@ -199,6 +195,16 @@ types <- vapply(seq_len(nrow(candidates)), function(i) {
 # Support -- with this table's own explorer-only extras (loci, event
 # counts, per-screen TE type, transcript IDs, flag strings) folded into
 # whichever block they belong to.
+# evidence_score from candidates.tsv.gz; computed for a table written before
+# the column existed (same formula as chimera_evidence.py)
+score <- if ("evidence_score" %in% names(candidates)) {
+    suppressWarnings(as.numeric(candidates$evidence_score))
+} else {
+    reads <- as.numeric(candidates$cr_reads) + as.numeric(candidates$sj_reads)
+    samples <- pmax(as.numeric(candidates$cr_max_samples), as.numeric(candidates$sj_max_samples))
+    round(log2(reads + 1) + samples / 2 + 2 * grepl("assembly", candidates$found_by, fixed = TRUE), 2)
+}
+
 df <- data.frame(
     "Gene" = gene_label,
     "gene_id" = candidates$gene_id,
@@ -214,6 +220,7 @@ df <- data.frame(
     "TE mappability" = suppressWarnings(as.numeric(
         replace(col_or_dot("te_mappability"),
                 col_or_dot("te_mappability") %in% c(".", ""), NA))),
+    "Score" = score,
     "Screens" = int_or_na(candidates$n_screens),
     "Found by" = factor(candidates$found_by),
     "Types" = factor(types),
@@ -249,12 +256,9 @@ df <- data.frame(
     check.names = FALSE,
     stringsAsFactors = FALSE
 )
-# Row order is left exactly as chimera_evidence.py wrote it
-# (-evidence_score, gene_id, te_id) -- not re-sorted here; DT's initial
-# "order" below then opens the view on Screens. chimera_candidates_table_mqc.py's own top-N selection now sorts on
-# Screens only (see that script), because it shows a capped subset and
-# needs to disclose how that cap chooses rows; this table shows every row,
-# so there is no such choice to make or disclose.
+# Row order is left as chimera_evidence.py wrote it (-evidence_score,
+# gene_id, te_id); DT's initial "order" below sorts the view the same way by
+# Score, Gene label and TE.
 
 # One description per column, IN THE SAME ORDER as data.frame() above --
 # rendered as a hover tooltip on the header (see `sketch` below). Reused
@@ -287,6 +291,11 @@ descriptions <- c(
           "unique ones, mostly calls with no SJ read -- a signal, not a",
           "filter; see the report's guide. Blank when",
           "chimera.te_mappability is off."),
+    paste("evidence_score in candidates.tsv.gz: log2(reads + 1) + samples / 2,",
+          "+ 2 when the assembly screen found the pair (reads = CR reads + SJ",
+          "reads; samples = the larger of CR samples / SJ samples). The table",
+          "opens sorted by it. A ranking of the pair's own evidence, not a",
+          "verdict -- no cutoff is drawn on it."),
     paste("How many of the 3 independent detection screens found this pair",
           "(1-3). Informational, derived from Found by."),
     paste("Which screens called it, \"+\"-joined: cr (chimeric-reads",
@@ -406,7 +415,7 @@ descriptions <- c(
 )
 stopifnot(length(descriptions) == ncol(df))
 
-screens_col <- which(colnames(df) == "Screens") - 1L
+score_col <- which(colnames(df) == "Score") - 1L
 gene_col <- which(colnames(df) == "Gene") - 1L
 te_col <- which(colnames(df) == "TE insertion") - 1L
 # Hidden by default (still present, searchable, exportable) -- reduces
@@ -447,7 +456,8 @@ widget <- DT::datatable(
             "<strong>%d</strong> gene-TE chimera candidate pairs from <code>%s</code>. ",
             nrow(df), candidates_path
         )),
-        htmltools::strong("No combined score or ranking is computed here."),
+        "Sorted by ", htmltools::strong("Score"),
+        " (hover the header): it ranks each pair's own evidence and is not a verdict.",
         " Click a header to sort (hover a header for what it means); use the",
         " boxes/sliders under the headers to filter. Gene locus / TE locus",
         " are ready to paste into IGV's locus box.",
@@ -462,7 +472,7 @@ widget <- DT::datatable(
         pageLength = 25,
         lengthMenu = list(c(25, 50, 100, 500, -1), c("25", "50", "100", "500", "All")),
         scrollX = TRUE,
-        order = list(list(screens_col, "desc"), list(gene_col, "asc"),
+        order = list(list(score_col, "desc"), list(gene_col, "asc"),
                      list(te_col, "asc")),
         # Large-table performance: deferRender skips per-row work until a
         # row is actually displayed; autoWidth off skips DataTables'

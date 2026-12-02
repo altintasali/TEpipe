@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Guard 36: unified chimera table reports evidence, scores nothing
+# Guard 36: unified chimera table reports evidence, ranked by one score
 #
-# Run on its own:   .tests/guards/36_unified_chimera_table_reports_evidence_scores_nothing.sh
+# Run on its own:   .tests/guards/36_unified_chimera_table_reports_evidence.sh
 # Run all guards:   .tests/guards/run.sh
 set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"

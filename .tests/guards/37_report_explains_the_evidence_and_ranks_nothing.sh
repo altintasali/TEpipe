@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Guard 37: report explains the evidence and ranks nothing
+# Guard 37: report explains the evidence; the guide lists no candidates
 #
 # Run on its own:   .tests/guards/37_report_explains_the_evidence_and_ranks_nothing.sh
 # Run all guards:   .tests/guards/run.sh

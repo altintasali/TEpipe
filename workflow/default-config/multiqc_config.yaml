@@ -103,10 +103,9 @@ module_order:
 # evidence is independent, then what each screen contributed. The report
 # previously opened each screen with its own ranked candidate table -- three
 # rankings on three different keys, so a reader's candidate list depended on
-# where they scrolled. All three are gone: the pipeline reports evidence and
-# does not rank candidates, because no weighting of these signals has been
-# validated here (see chimera_evidence_guide_mqc.py). Nothing in the report
-# may render a candidate table; guard 37 asserts it.
+# where they scrolled. All three are gone; the one candidate table
+# (Candidates) is sorted by the tested evidence score (chimera_evidence.py).
+# The guide sections never render a candidate table; guard 37 asserts it.
 #
 #   evidence_overview    "TE analysis": which evidence layers this run
 #                        produced and which are independent.

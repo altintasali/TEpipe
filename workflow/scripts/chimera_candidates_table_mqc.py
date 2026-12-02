@@ -2,25 +2,16 @@
 """The report's gene-TE candidate list, as a table the reader sorts.
 
 This is the entry point users actually want: a look at the candidates without
-opening a TSV. What it deliberately is NOT is a ranking.
+opening a TSV. It opens sorted by Score, candidates.tsv.gz's evidence_score
+(log2(reads + 1) + samples / 2 + 2 with an assembled transcript; see
+chimera_evidence.py) -- the same order as the file. Score ranks a pair's own
+evidence; it is not a verdict, and no tier or cutoff is drawn on it. Every
+signal is still its own column, and MultiQC's native table (plot_type:
+"table") re-sorts on any of them.
 
-The pipeline has twice had a ranking removed. A four-tier confidence ladder
-went first, for having no validated weighting; three competing per-screen
-top-N tables went with it. Re-introducing "ordered by splice motif, then
-replicates, then strand match, then depth" would be that same ordering under a
-disclosure line -- it is, key for key, the rank_key deleted in d927c8f.
-
-So the ordering is handed to the reader instead. MultiQC's native table
-(plot_type: "table") sorts on any column, every signal is its own column, and
-the default order is Screens descending only -- a COUNT of how many
-independent screens found a pair, which weighs nothing precisely because no
-weighting has been established. Two per-pair counts used to break ties here
-before (n_screen_evidence, n_corroboration); they are gone from this view
-because the flags behind them are now their own columns (CR/SJ motif,
-Assembly strand, Replicated, TElocal reads) -- summarising them a second
-time as a silent tie-break was exactly the redundancy this rewrite removes.
-Which column deserves weight is what the guide section below explains; the
-reader applies it by clicking a header.
+The individual flags stay unweighted: the pipeline has had a four-tier
+confidence ladder and three per-screen top-N tables removed for weighting
+flags nobody had validated. Score uses none of those flags.
 
 Columns are grouped by screen and coloured accordingly (CR = blue, SJ =
 green, Assembly = orange, Support = purple) so the blocks are visible at a
@@ -29,14 +20,13 @@ sort/filter on either alone) but hidden by default since both already
 appear in the row key.
 
 Row selection: a real cohort produces tens of thousands of pairs and MultiQC
-embeds table data in the HTML, so this shows every pair tied at the top
-Screens value (filling down to MIN_ROWS from the next Screens value when
-that group is small), capped at --max-rows as a hard safety ceiling -- see
-_select_rows()'s docstring. The full catalogue is candidates.tsv.gz, and the
-section says so.
+embeds table data in the HTML, so this shows the --max-rows pairs with the
+highest Score (ties by gene, then TE). The full catalogue is
+candidates.tsv.gz and the candidates explorer, and the section says so.
 """
 import argparse
 import json
+import math
 import os
 import sys
 
@@ -97,6 +87,14 @@ COLUMNS = [
      "copies were right about half as often as on unique ones, mostly calls "
      "with no SJ read -- a signal, not a filter; see the guide. Blank when "
      "chimera.te_mappability is off.", "fracna"),
+    ("evidence_score", "Score",
+     "evidence_score in candidates.tsv.gz: log2(reads + 1) + samples / 2, "
+     "+ 2 when the assembly screen found the pair (reads = CR reads + SJ "
+     "reads; samples = the larger of CR samples / SJ samples). Junction "
+     "reads, the samples they come from and an assembled transcript were "
+     "what separated pairs confirmed by long reads from the rest; the "
+     "table opens sorted by it. A ranking of the pair's own evidence, not "
+     "a verdict -- no cutoff is drawn on it.", "float"),
     ("n_screens", "Screens",
      "How many of the 3 independent detection screens (cr, assembly, sj) "
      "found this pair (1-3). Informational, derived from Found by.", "int"),
@@ -217,13 +215,6 @@ SCALE_BY_HEADER = {
     "TElocal reads": "Purples",
 }
 
-# Below this many shown rows, fill down into the next Screens tier(s) so a
-# run whose top Screens value only has a handful of pairs still gets a
-# useful table -- see _select_rows(). Not a config key, same reasoning as
-# --max-rows.
-MIN_ROWS = 50
-
-
 def load(path):
     with open_read(path) as fh:
         header = fh.readline().rstrip("\n").split("\t")
@@ -253,55 +244,6 @@ def load_symbols(path):
     return symbols
 
 
-def _select_rows(rows, min_rows, max_rows):
-    """Choose which pairs the report renders.
-
-    rows must already be sorted by (-n_screens, gene label, te_id) -- every
-    pair sharing a Screens value is therefore a contiguous run. The rule:
-    show every pair tied at the top Screens value; if that group alone is
-    smaller than min_rows, fill down with whole next-Screens-value tiers
-    (never a partial tier) until at least min_rows are shown or the rows
-    run out; max_rows is a hard cap that can only ever cut INTO the top
-    group itself (a lower tier is only ever added whole or not at all, so
-    it never needs a disclosure -- see truncated_top below).
-
-    Returns (selected, top_screens, n_top_group, truncated_top):
-      top_screens    the highest n_screens value in the WHOLE file
-      n_top_group    how many pairs share top_screens in the WHOLE file,
-                     regardless of how many are actually shown
-      truncated_top  True only when max_rows had to cut into the top group
-                     itself -- the one case where which rows are shown is
-                     an alphabetical accident rather than a complete tier,
-                     and the section must say so.
-    """
-    if not rows:
-        return [], 0, 0, False
-
-    top_screens = _int(rows[0].get("n_screens"))
-    n_top_group = 0
-    for r in rows:
-        if _int(r.get("n_screens")) != top_screens:
-            break
-        n_top_group += 1
-
-    if n_top_group > max_rows:
-        return rows[:max_rows], top_screens, n_top_group, True
-
-    selected = rows[:n_top_group]
-    i = n_top_group
-    while len(selected) < min_rows and i < len(rows):
-        tier_screens = _int(rows[i].get("n_screens"))
-        j = i
-        while j < len(rows) and _int(rows[j].get("n_screens")) == tier_screens:
-            j += 1
-        remaining_capacity = max_rows - len(selected)
-        if remaining_capacity <= 0:
-            break
-        selected += rows[i:j][:remaining_capacity]
-        i = j
-    return selected, top_screens, n_top_group, False
-
-
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--evidence", required=True,
@@ -310,8 +252,7 @@ def main():
                     help="gene_id_to_name.tsv.gz, to label rows by symbol")
     ap.add_argument("--out", required=True)
     ap.add_argument("--max-rows", type=int, default=500,
-                    help="Hard safety cap on rendered rows -- not the "
-                    "normal row count, see _select_rows()'s docstring.")
+                    help="Rows shown: the pairs with the highest Score.")
     ap.add_argument("--source-path", default="results/chimera/candidates.tsv.gz")
     ap.add_argument("--explorer-path",
                     default="results/chimera/candidates_explorer.html",
@@ -324,17 +265,17 @@ def main():
     for r in rows:
         r["_gene_label"] = symbols.get(r.get("gene_id", "."), r.get("gene_id", "."))
 
-    # Selection: most screens first, ties broken alphabetically -- a sort
-    # that asserts nothing beyond screen count. candidates.tsv.gz itself is
-    # sorted by evidence_score, a column this table does not show, so the
-    # report and the file do not share an order.
-    rows.sort(key=lambda r: (
-        -_int(r.get("n_screens")), r["_gene_label"], r.get("te_id", "."),
-    ))
-
-    top, top_screens, n_top_group, truncated_top = _select_rows(
-        rows, MIN_ROWS, args.max_rows
-    )
+    # Highest Score first, ties by gene label then TE. candidates.tsv.gz is
+    # already in this order (by gene_id); evidence_score is computed here
+    # for a table written before the column existed.
+    for r in rows:
+        if r.get("evidence_score", ".") in (".", ""):
+            reads = _int(r.get("cr_reads")) + _int(r.get("sj_reads"))
+            samples = max(_int(r.get("cr_max_samples")), _int(r.get("sj_max_samples")))
+            r["evidence_score"] = round(math.log2(reads + 1) + samples / 2
+                                        + 2 * ("assembly" in r.get("found_by", "")), 2)
+    rows.sort(key=lambda r: (-float(r["evidence_score"]), r["_gene_label"], r.get("te_id", ".")))
+    top = rows[:args.max_rows]
 
     data = {}
     for r in top:
@@ -373,7 +314,9 @@ def main():
                     entry[header] = (float(value) if kind == "fracna"
                                      else _int(value))
             else:
-                entry[header] = _int(value) if kind == "int" else str(value)
+                entry[header] = (_int(value) if kind == "int"
+                                 else float(value) if kind == "float"
+                                 else str(value))
         data[key] = entry
 
     # placement guarantees column order regardless of dict/JSON key-order
@@ -381,7 +324,10 @@ def main():
     headers = {}
     for i, (_col, header, desc, kind) in enumerate(COLUMNS):
         h = {"title": header, "description": desc, "placement": i * 10}
-        if kind in ("int", "intna"):
+        if kind == "float":
+            h["format"] = "{:,.2f}"
+            h["min"] = 0
+        elif kind in ("int", "intna"):
             h["format"] = "{:,.0f}"
             h["min"] = 0
         elif kind == "fracna":
@@ -394,68 +340,36 @@ def main():
             h["scale"] = SCALE_BY_HEADER[header]
         headers[header] = h
 
-    # Only the top-group-truncation case involves any alphabetical choice
-    # (see _select_rows()'s docstring) -- every other case shows either the
-    # whole top group, or the whole top group plus whole lower tiers, so it
-    # is described plainly instead.
-    if truncated_top:
-        tie_note = (
-            f"{n_top_group:,} pairs share the top Screens value "
-            f"({top_screens}) -- only the alphabetically first "
-            f"{args.max_rows:,} of those are shown here; the rest are in "
-            "the explorer. "
-        )
-    else:
-        extra = len(top) - n_top_group
-        if extra > 0:
-            tie_note = (
-                f"All <strong>{n_top_group:,}</strong> pairs found by the "
-                f"most screens (Screens = {top_screens}) are shown, plus "
-                f"the next <strong>{extra:,}</strong> pairs by Screens "
-                "value, so the table stays a useful size. "
-            )
-        elif rows:
-            tie_note = (
-                f"All <strong>{n_top_group:,}</strong> pairs found by the "
-                f"most screens (Screens = {top_screens}) are shown. "
-            )
-        else:
-            tie_note = ""
-
     # Kept deliberately short: the full argument lives in "How to weigh this
     # evidence" one section down (see report_section_order in
-    # multiqc_config.yaml: Candidates renders first), and repeating it here
-    # buried the table. What
-    # must survive any trim is the disclosure that the default order is an
-    # unweighted count rather than a ranking -- guard 50 pins the phrases
-    # "not a score", "sort" and "validate candidates manually".
+    # multiqc_config.yaml: Candidates renders first). Guard 50 pins that the
+    # order is disclosed as a ranking of evidence, not a verdict, and that
+    # validation stays the reader's job.
+    shown = (f"the <strong>{len(top):,}</strong> with the highest Score"
+             if len(top) < len(rows) else f"all <strong>{len(top):,}</strong>")
     note = (
-        "<p>The <strong>{n_shown:,}</strong> of {n_total:,} gene-TE pairs "
-        "shown here, from <code>{src}</code>: sorted by <strong>Screens"
-        "</strong> descending, ties broken alphabetically by gene then TE. "
-        "{tie_note}"
-        "<strong>Click any column header to sort</strong> -- every column "
-        "is an individual, unweighted signal, <strong>not a score</strong>; "
+        "<p>Gene-TE pairs from <code>{src}</code>: {shown} of {n_total:,}, "
+        "sorted by <strong>Score</strong> (reads, samples and an assembled "
+        "transcript; hover the header). Score ranks each pair's own "
+        "evidence -- it is <strong>not a verdict</strong> and no cutoff is "
+        "drawn on it. <strong>Click any column header to sort</strong>; "
         "see <strong>How to weigh this evidence</strong> below, and "
         "validate candidates manually. For all <strong>{n_total:,}</strong> "
         "pairs, filterable, no MultiQC needed: <code>{explorer}</code>.</p>"
-    ).format(n_shown=len(top), n_total=len(rows), src=args.source_path,
-             tie_note=tie_note, explorer=args.explorer_path)
+    ).format(shown=shown, n_total=len(rows), src=args.source_path,
+             explorer=args.explorer_path)
     note_help = (
-        "<p>Ordered by <strong>Screens</strong> only -- the number of "
-        "independent screens (cr / assembly / sj) that found a pair -- "
-        "then alphabetically by gene, then TE. Screens is a count, not a "
-        "score: every other signal (CR motif, SJ motif, Assembly strand, "
-        "Replicated, TElocal reads) is its own column instead of being "
-        "folded into a second count, so nothing beyond screen agreement "
-        "decides which rows are shown first.</p>"
-        "<p>Which rows: every pair tied at the top Screens value is shown, "
-        "in full. If that group is smaller than a useful table, whole next-"
-        "Screens-value tiers are added until it is. A hard cap "
-        "(--max-rows) only ever bites when the top group itself is bigger "
-        "than the cap -- the one case where which rows are shown is an "
-        "alphabetical accident, and the section says so explicitly when it "
-        "happens.</p>"
+        "<p>Score = log2(reads + 1) + samples / 2, + 2 when the assembly "
+        "screen found the pair; reads = CR reads + SJ reads, samples = the "
+        "larger of CR samples / SJ samples. Tested outside the pipeline, on "
+        "simulated data and on real data with long-read isoforms from the "
+        "same samples: junction reads, then the samples they come from, "
+        "then an assembled transcript separated confirmed pairs from the "
+        "rest, and a model fitted on all the columns did no better. Support "
+        "rises smoothly with Score, so no cutoff is drawn on it.</p>"
+        "<p>Which rows: the --max-rows pairs with the highest Score, ties "
+        "by gene then TE. The rest are in candidates.tsv.gz and the "
+        "explorer.</p>"
     )
 
     if top:
@@ -472,7 +386,7 @@ def main():
                 # Stating the intended sort explicitly is the reliable route.
                 "sort_rows": False,
                 "defaultsort": [
-                    {"column": "Screens", "direction": "desc"},
+                    {"column": "Score", "direction": "desc"},
                 ],
                 "no_violin": True,
             },

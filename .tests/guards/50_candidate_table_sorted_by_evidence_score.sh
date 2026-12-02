@@ -1,18 +1,17 @@
 #!/usr/bin/env bash
-# Guard 50: candidate table is a sortable view, not a ranking
+# Guard 50: candidate table opens sorted by evidence score and stays sortable
 #
-# Run on its own:   .tests/guards/50_candidate_table_is_sortable_not_a_ranking.sh
+# Run on its own:   .tests/guards/50_candidate_table_sorted_by_evidence_score.sh
 # Run all guards:   .tests/guards/run.sh
 set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 guard_init
 
-# --- The report needs an entry point users can act on, and this pipeline has
-# twice had a RANKING removed for having no validated weighting. Both have to
-# stay true at once, which is what this pins: the table exists and is usable,
-# its columns are grouped by screen (CR / SJ / Assembly / Support) instead of
-# interleaved, and its order is a single COUNT the reader can re-sort rather
-# than a score the pipeline asserts.
+# --- The report needs an entry point users can act on. What this pins: the
+# table exists and is usable, its columns are grouped by screen (CR / SJ /
+# Assembly / Support) instead of interleaved, it opens sorted by Score
+# (candidates.tsv.gz's evidence_score) and shows the pairs with the highest
+# Score, and it says the order is a ranking of evidence, not a verdict.
 fixture_evidence
 mkdir -p "$T/tbl/qc"
 gzip -dc "$T/ev/out.tsv.gz" | gzip -c > "$T/tbl/evidence.tsv.gz"
@@ -46,7 +45,7 @@ check(d.get("plot_type") == "table",
 # specific gene.
 headers = d.get("headers", {})
 for col in ("Gene", "TE insertion", "TE subfamily", "TE class",
-            "TE position", "TE orientation", "Distance", "Screens",
+            "TE position", "TE orientation", "Distance", "Score", "Screens",
             "Found by", "Types", "Status", "CR motif", "CR max anchor", "CR samples", "CR reads", "SJ motif",
             "SJ unique fraction", "SJ max overhang",
             "SJ samples", "SJ reads", "Assembly strand",
@@ -67,25 +66,23 @@ check(headers.get("Gene", {}).get("hidden") is True,
 check(headers.get("TE insertion", {}).get("hidden") is True,
       "TE insertion column must be hidden by default")
 
-# the table opens on Screens alone now -- sort_rows does not stick by itself
-check(d["pconfig"].get("defaultsort") == [{"column": "Screens", "direction": "desc"}],
-      f"defaultsort must be Screens desc only; got {d['pconfig'].get('defaultsort')}")
+# the table opens on Score -- sort_rows does not stick by itself
+check(d["pconfig"].get("defaultsort") == [{"column": "Score", "direction": "desc"}],
+      f"defaultsort must be Score desc only; got {d['pconfig'].get('defaultsort')}")
 
-# This fixture's 5 pairs are far below MIN_ROWS, so every one of them is
-# shown regardless of which Screens tier they're in -- fill-down exhausts
-# the whole file. Order: (n_screens desc, gene asc, TE asc).
+# All 5 fixture pairs are shown, highest Score first, ties by gene then TE.
 rows = list(d["data"])
 # " | ", never " / ": MultiQC cleans table row names like filenames and splits
 # on "/", so a "GENE / te_id" key rendered as just the TE id and the gene
 # vanished from the report entirely.
 check(all("/" not in r for r in rows),
       f"row keys must not contain '/' -- MultiQC strips everything before it; got {rows[:2]}")
-check(rows[0].startswith("GAPDH |"),
-      f"gene symbols must be resolved and the only 2-screen pair first; got {rows[0]!r}")
-expected_order = ["GAPDH | L1PA2_dup1", "Actb | AluY_dup9", "Myc | L1MdA_dup4",
-                   "Sox2 | SVA_dup3", "Tp53 | MIR_dup2"]
-check(rows == expected_order,
-      f"row order must be (Screens desc, gene asc, TE asc); got {rows}, want {expected_order}")
+check(any(r.startswith("GAPDH |") for r in rows),
+      f"gene symbols must be resolved; got {rows}")
+check(len(rows) == 5, f"all 5 pairs must be shown; got {rows}")
+scores = [d["data"][r]["Score"] for r in rows]
+check(scores == sorted(scores, reverse=True),
+      f"rows must be in Score order, highest first; got {list(zip(rows, scores))}")
 
 # Replicated agrees with the multi_sample flag chimera_evidence.py itself
 # computed, for every row -- both Gapdh and Actb have a junction with
@@ -106,12 +103,10 @@ check("TElocal reads" not in d["data"]["Sox2 | SVA_dup3"],
 check(any("TElocal reads" in v and v["TElocal reads"] == 0 for k, v in d["data"].items() if k != "Sox2 | SVA_dup3"),
       "expected at least one row with TElocal reads == 0 (measured, found nothing)")
 
-# ANTI-REGRESSION: the ordering must be disclosed as a count, and the section
-# must not claim the top rows are correct. A four-key lexicographic sort on
-# (canonical, replicates, strand, depth) was removed in d927c8f; this is the
-# check that stops it coming back wearing a disclosure line.
+# The section must say the order ranks evidence and is not a verdict, and
+# must not claim the top rows are correct.
 desc = d.get("description", "")
-check("not a score" in desc, "the section must say the order is not a score")
+check("not a verdict" in desc, "the section must say Score is not a verdict")
 check("sort" in desc.lower(), "the section must tell the reader they can re-sort")
 check("validate candidates manually" in desc,
       "the section must say validation is the reader's job")
@@ -126,10 +121,7 @@ check(all("guide above" not in h.get("description", "")
 for banned in ("ranked by", "confidence tier", "highest confidence"):
     check(banned not in desc.lower(),
           f"section must not present itself as a ranking ({banned!r})")
-# nothing here is truncated (5 pairs, nowhere near either threshold), so the
-# alphabetical-accident wording must not appear.
-check("alphabetically first" not in desc,
-      f"no truncation happened here -- 'alphabetically first' must not appear: {desc!r}")
+check("all <strong>5</strong>" in desc, f"all 5 pairs shown must be stated: {desc!r}")
 sys.exit(0 if ok else 1)
 PY
 fi
@@ -168,14 +160,8 @@ then
   echo "ERROR: gene names did not survive MultiQC rendering"; FAIL=1
 fi
 
-# --- Row selection: a real 4-sample run had 66 pairs tied at Screens = 3
-# against the OLD fixed cap of 50 -- the report silently dropped 16 of them
-# purely alphabetically (genes P-Z). The new rule: show every pair tied at
-# the top Screens value; if that's smaller than a useful table, fill down
-# whole next-Screens-value tiers; a hard --max-rows cap only ever bites
-# when the top group ALONE is bigger than it -- the one case where which
-# rows are shown is an alphabetical accident, and the only case where the
-# section may say "alphabetically first".
+# --- Row selection: the --max-rows pairs with the highest Score. A table
+# written before evidence_score existed gets it computed from the columns.
 mkdir -p "$T/sel"
 
 python3 - "$T/sel" <<'PY' || FAIL=1
@@ -187,101 +173,30 @@ cols = ["gene_id","te_id","te_subfamily","te_family","te_class","found_by","n_sc
         "telocal_active","telocal_count","telocal_locus","assembly_transcripts",
         "assembly_chimera_types","assembly_strand_match","assembly_transcript_ids",
         "sj_events","sj_reads","sj_max_samples","sj_canonical","sj_chimera_types"]
-
-def row(gid, tid, screens):
-    d = dict.fromkeys(cols, ".")
-    d["gene_id"] = gid; d["te_id"] = tid; d["n_screens"] = str(screens)
-    d["found_by"] = "cr"; d["cr_events"] = "1"; d["cr_reads"] = "1"
-    d["cr_max_samples"] = "1"; d["cr_canonical"] = "no"
-    return "\t".join(d[c] for c in cols)
-
-def write(path, rows):
-    with gzip.open(path, "wt") as fh:
-        fh.write("\t".join(cols) + "\n")
-        for r in rows:
-            fh.write(r + "\n")
-
-# Scenario A: top group (60, screens=3) is bigger than the OLD 50-row cap
-# but under --max-rows -- all 60 must be shown, nothing truncated.
-write(f"{T}/A.tsv.gz",
-      [row(f"G{i:03d}", "T1", 3) for i in range(60)] +
-      [row(f"H{i:03d}", "T1", 1) for i in range(5)])
-
-# Scenario B: top group (3, screens=3) is smaller than MIN_ROWS -- must
-# fill down with the WHOLE next tier (60 pairs at screens=1).
-write(f"{T}/B.tsv.gz",
-      [row(f"G{i:03d}", "T1", 3) for i in range(3)] +
-      [row(f"H{i:03d}", "T1", 1) for i in range(60)])
-
-# Scenario C: top group (15, screens=3) alone exceeds a small --max-rows
-# (10) -- only that case may cut alphabetically into the top group.
-write(f"{T}/C.tsv.gz", [row(f"G{i:03d}", "T1", 3) for i in range(15)])
+with gzip.open(f"{T}/A.tsv.gz", "wt") as fh:
+    fh.write("\t".join(cols) + "\n")
+    for i in range(30):
+        d = dict.fromkeys(cols, ".")
+        d.update(gene_id=f"G{i:03d}", te_id="T1", n_screens="1", found_by="sj", cr_reads="0",
+                 cr_max_samples="0", sj_reads=str(i), sj_max_samples="1", sj_events="1")
+        fh.write("\t".join(d[c] for c in cols) + "\n")
 PY
 
 if ! python3 workflow/scripts/chimera_candidates_table_mqc.py \
-      --evidence "$T/sel/A.tsv.gz" --max-rows 500 \
+      --evidence "$T/sel/A.tsv.gz" --max-rows 10 \
       --out "$T/sel/A.json" > "$T/sel/A.log" 2>&1; then
-  echo "ERROR: scenario A failed"; cat "$T/sel/A.log"; FAIL=1
-fi
-if ! python3 workflow/scripts/chimera_candidates_table_mqc.py \
-      --evidence "$T/sel/B.tsv.gz" --max-rows 500 \
-      --out "$T/sel/B.json" > "$T/sel/B.log" 2>&1; then
-  echo "ERROR: scenario B failed"; cat "$T/sel/B.log"; FAIL=1
-fi
-if ! python3 workflow/scripts/chimera_candidates_table_mqc.py \
-      --evidence "$T/sel/C.tsv.gz" --max-rows 10 \
-      --out "$T/sel/C.json" > "$T/sel/C.log" 2>&1; then
-  echo "ERROR: scenario C failed"; cat "$T/sel/C.log"; FAIL=1
+  echo "ERROR: row-selection run failed"; cat "$T/sel/A.log"; FAIL=1
 fi
 
 python3 - "$T/sel" <<'PY' || FAIL=1
 import json, sys
-T = sys.argv[1]
+a = json.load(open(f"{sys.argv[1]}/A.json"))
 ok = True
-def check(c, m):
-    global ok
-    if not c:
-        print("ERROR:", m); ok = False
-
-# --- Scenario A: all 60 of the top group shown, nothing truncated -------
-a = json.load(open(f"{T}/A.json"))
-check(len(a["data"]) == 60, f"scenario A: expected 60 rows shown, got {len(a['data'])}")
-desc_a = a.get("description", "")
-check("All <strong>60</strong>" in desc_a or "All 60" in desc_a,
-      f"scenario A: description must plainly say all 60 pairs are shown: {desc_a!r}")
-check("alphabetically first" not in desc_a,
-      f"scenario A: nothing truncated, must not say 'alphabetically first': {desc_a!r}")
-
-# --- Scenario B: top group (3) fills down with the whole next tier (60) -
-b = json.load(open(f"{T}/B.json"))
-check(len(b["data"]) == 63,
-      f"scenario B: expected 3 + 60 = 63 rows shown (fill-down), got {len(b['data'])}")
-desc_b = b.get("description", "")
-check(("All <strong>3</strong>" in desc_b or "All 3" in desc_b)
-      and ("60" in desc_b),
-      f"scenario B: description must disclose the 3-pair top group and the "
-      f"60-pair fill-down with numbers: {desc_b!r}")
-check("alphabetically first" not in desc_b,
-      f"scenario B: fill-down adds a WHOLE tier, not a partial one -- must "
-      f"not say 'alphabetically first': {desc_b!r}")
-
-# --- Scenario C: top group (15) truncated to --max-rows (10) ------------
-c = json.load(open(f"{T}/C.json"))
-check(len(c["data"]) == 10,
-      f"scenario C: expected exactly 10 rows (the --max-rows cap), got {len(c['data'])}")
-desc_c = c.get("description", "")
-check("15 pairs share the top Screens value (3)" in desc_c,
-      f"scenario C: description must name the true top-group size (15) and "
-      f"its Screens value (3): {desc_c!r}")
-check("alphabetically first 10" in desc_c,
-      f"scenario C: description must disclose the cap (10) as the alphabetical "
-      f"cutoff: {desc_c!r}")
-# the 10 shown must be the alphabetically-first 10 of the 15 (G000..G009)
-expected_c = sorted(f"G{i:03d} | T1" for i in range(15))[:10]
-check(list(c["data"]) == expected_c,
-      f"scenario C: shown rows must be the alphabetically first 10; got "
-      f"{list(c['data'])}, want {expected_c}")
-
+want = [f"G{i:03d} | T1" for i in range(29, 19, -1)]
+if list(a["data"]) != want:
+    print(f"ERROR: expected the 10 highest-Score pairs {want}, got {list(a['data'])}"); ok = False
+if "the <strong>10</strong> with the highest Score" not in a.get("description", ""):
+    print(f"ERROR: description must say the 10 highest-Score pairs are shown: {a.get('description')!r}"); ok = False
 sys.exit(0 if ok else 1)
 PY
 
