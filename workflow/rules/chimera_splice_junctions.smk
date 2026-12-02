@@ -131,6 +131,8 @@ rule chimera_splice_junctions_classify:
         junctions="results/chimera/splice_junctions/per_sample/{sample}_junctions.tsv.gz",
         te_gene_junctions="results/chimera/splice_junctions/per_sample/{sample}_junctions_te-gene-junctions.tsv.gz",
     params:
+        # a plain value, so a changed sample-sheet strandedness reruns the job
+        declared_strandedness=declared_strandedness,
         tolerance=config["chimera"]["splice_junctions"]["breakpoint_tolerance"],
         min_unique_reads=config["chimera"]["splice_junctions"]["min_unique_reads"],
         canonical_flag=(

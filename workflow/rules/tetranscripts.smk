@@ -10,6 +10,8 @@ rule tecount:
     output:
         "results/tecount/{sample}.cntTable.gz",
     params:
+        # a plain value, so a changed sample-sheet strandedness reruns the job
+        declared_strandedness=declared_strandedness,
         stranded=get_strandedness_param,
         mode=config["tetranscripts"]["mode"],
         extra=config["tetranscripts"]["extra"],

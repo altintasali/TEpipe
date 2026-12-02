@@ -207,6 +207,8 @@ rule stringtie_assemble:
     output:
         gtf="results/chimera/assembly/per_sample/assembly/{sample}.gtf",
     params:
+        # a plain value, so a changed sample-sheet strandedness reruns the job
+        declared_strandedness=declared_strandedness,
         strand=stringtie_strand_flag,
     threads: get_resources("stringtie_assemble")["threads"]
     resources:
@@ -263,6 +265,8 @@ rule stringtie_requantify:
     output:
         gtf="results/chimera/assembly/per_sample/quant/{sample}.transcripts.gtf",
     params:
+        # a plain value, so a changed sample-sheet strandedness reruns the job
+        declared_strandedness=declared_strandedness,
         strand=stringtie_strand_flag,
     threads: get_resources("stringtie_requantify")["threads"]
     resources:

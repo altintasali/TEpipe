@@ -147,6 +147,8 @@ rule chimera_chimeric_reads_classify:
         junctions="results/chimera/chimeric_reads/per_sample/{sample}_junctions.tsv.gz",
         te_gene_chimeras="results/chimera/chimeric_reads/per_sample/{sample}_junctions_te-gene-chimeras.tsv.gz",
     params:
+        # a plain value, so a changed sample-sheet strandedness reruns the job
+        declared_strandedness=declared_strandedness,
         tolerance=config["chimera"]["chimeric_reads"]["breakpoint_tolerance"],
         canonical_flag=lambda wc: (
             "--require-canonical"

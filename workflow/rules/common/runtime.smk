@@ -477,6 +477,17 @@ def strandedness_input(wildcards):
     return []
 
 
+def declared_strandedness(wildcards):
+    """The sample's strandedness as set in the sample sheet or the config
+    default ("auto" when it is inferred). Passed to every strand-dependent
+    rule as a plain params value: Snakemake leaves params functions that
+    read `input` (get_strandedness_param) out of its params rerun trigger,
+    so without this a change between two declared values (e.g. forward ->
+    reverse) left finished jobs in place. A change of the inferred value of
+    an "auto" sample reruns them through the strandedness input file."""
+    return SAMPLE_STRANDED_MODE[wildcards.sample]
+
+
 def get_strandedness_param(wildcards, input):
     """Resolve the --stranded value (no/forward/reverse) for a sample.
 

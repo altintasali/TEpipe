@@ -62,6 +62,8 @@ rule telocal:
     output:
         "results/telocal/{sample}.cntTable.gz",
     params:
+        # a plain value, so a changed sample-sheet strandedness reruns the job
+        declared_strandedness=declared_strandedness,
         stranded=get_strandedness_param,
         extra=config["telocal"]["extra"],
     threads: get_resources("telocal")["threads"]
