@@ -68,6 +68,7 @@ mkstrand autoS  0.04 0.91 0.05 forward forward
 # (dominant fraction 0.45 is above balanced_max 0.55's complement) --
 # forward=0.45/reverse=0.40 is skewed but not confidently either way.
 mkstrand uncertS 0.15 0.45 0.40 undetermined no
+mkstrand autoUnS 0.15 0.45 0.40 undetermined no
 python3 - "$T/strand" <<'PY' || FAIL=1
 # run_name must be __main__: these scripts guard their main() call so
 # the unit tests can import them, and snakemake's script: directive
@@ -76,12 +77,12 @@ import builtins, json, runpy, sys, types
 class NS(dict):
     def __getattr__(self, k): return self[k]
 T = sys.argv[1]
-smp = ["okS", "badS", "autoS", "uncertS"]
+smp = ["okS", "badS", "autoS", "uncertS", "autoUnS"]
 out = f"{T}/qc/strandedness_check_mqc.json"
 builtins.snakemake = types.SimpleNamespace(
     params=NS(samples=smp,
               declared={"okS": "reverse", "badS": "forward", "autoS": "auto",
-                        "uncertS": "forward"}),
+                        "uncertS": "forward", "autoUnS": "auto"}),
     input=NS(reports=[f"{T}/qc/{s}_infer_experiment.txt" for s in smp],
              calls=[f"{T}/{s}_strandedness_call.txt" for s in smp],
              operative=[f"{T}/{s}_strandedness.txt" for s in smp]),
@@ -104,6 +105,14 @@ check(rows["uncertS"]["status"] == "UNCERTAIN",
       f"undetermined-vs-declared sample must be UNCERTAIN, not MISMATCH, got {rows['uncertS']['status']!r}")
 check(rows["uncertS"]["used"] == "forward", "UNCERTAIN must still USE the declared value")
 check(rows["uncertS"]["inferred"] == "undetermined", "uncertS inferred column must say undetermined")
+check(rows["autoUnS"]["used"] == "unstranded", "undetermined auto sample must fall back to unstranded")
+# the verdict must say which undetermined samples ran with "no" (auto) and
+# which with their declared value -- not "no" for all of them
+desc = d["description"]
+check("1 of them, set to auto, were quantified with \"no\"" in desc,
+      f"auto undetermined sample must be said to run with no: {desc!r}")
+check("1 of them were quantified with the value the sample sheet declared" in desc,
+      f"declared undetermined sample must be said to run with its declared value: {desc!r}")
 sys.exit(0 if ok else 1)
 PY
 if ! multiqc --force --no-ansi -c workflow/default-config/multiqc_config.yaml \

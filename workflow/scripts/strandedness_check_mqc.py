@@ -78,6 +78,10 @@ def main():
     data = {}
     n_mismatch = 0
     n_undetermined = 0
+    # undetermined samples, split by what they ran with: "auto" samples fall
+    # back to "no"; a declared value is used as-is
+    n_undet_auto = 0
+    n_undet_declared = 0
     for sample in samples:
         forward, reverse, failed = parse_fractions(reports[sample])
         with open(calls[sample]) as fh:
@@ -104,6 +108,10 @@ def main():
 
         if inferred == "undetermined":
             n_undetermined += 1
+            if want == "auto":
+                n_undet_auto += 1
+            else:
+                n_undet_declared += 1
 
         data[sample] = {
             "declared": DISPLAY.get(want, want),
@@ -136,10 +144,20 @@ def main():
             f" {n_undetermined} sample(s) were <strong>undetermined</strong> "
             "— the dominant fraction cleared neither the confident-stranded "
             "threshold (min_fraction) nor the confident-unstranded one "
-            "(balanced_max). Quantification ran with \"no\" for these "
-            "(the safe choice — it discards no reads), but that is different "
-            "from a genuinely balanced/unstranded library; worth a manual "
-            "look at the fractions below."
+            "(balanced_max)."
+        )
+    if n_undet_auto:
+        verdict += (
+            f" {n_undet_auto} of them, set to auto, were quantified with "
+            "\"no\" (the safe choice — it discards no reads), but that is "
+            "different from a genuinely balanced/unstranded library; worth a "
+            "manual look at the fractions below."
+        )
+    if n_undet_declared:
+        verdict += (
+            f" {n_undet_declared} of them were quantified with the value the "
+            "sample sheet declared; RSeQC alone could not confirm it (Status "
+            "UNCERTAIN)."
         )
 
     doc = {
