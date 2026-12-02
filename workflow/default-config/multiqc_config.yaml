@@ -57,12 +57,17 @@ extra_fn_clean_exts:
   - "_val_1"
   - "_val_2"
   - "_trimmed"
-  - "_R1"
-  - "_R2"
   # samtools flagstat writes {sample}_flagstat.txt; without this MultiQC
   # derives "{sample}_flagstat" and the mapped-read counts land in their own
   # General Statistics row instead of the sample's.
   - "_flagstat"
+
+# Per-read report names ({sample}_R1 / {sample}_R2: raw FastQC, TrimGalore!)
+# are mapped to their sample by an exact-name table the multiqc rule writes
+# (--replace-names, multiqc_sample_names.py), not by a bare "_R1"/"_R2" in
+# extra_fn_clean_exts: MultiQC cuts a name at the first match anywhere, so
+# samples named X_R1 / X_R2 collapsed into one row.
+sample_names_replace_exact: true
 
 # Order report sections by the analysis flow: raw QC -> trimming -> alignment
 # -> strandedness -> quantification/versions. FastQC appears twice (raw input

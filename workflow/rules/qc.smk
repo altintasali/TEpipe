@@ -319,6 +319,21 @@ rule config_used:
         "../scripts/config_used_mqc.py"
 
 
+rule multiqc_sample_names:
+    # Exact {sample}_R1/_R2 -> {sample} table for MultiQC's --replace-names
+    # (see multiqc_sample_names.py and multiqc_config.yaml).
+    input:
+        script=f"{SCRIPTS_DIR}/multiqc_sample_names.py",
+    output:
+        "results/qc/multiqc_sample_names.tsv",
+    params:
+        samples=" ".join(SAMPLES),
+    log:
+        "results/pipeline_info/logs/multiqc/multiqc_sample_names.log",
+    shell:
+        "python3 {input.script} {output} {params.samples} > {log} 2>&1"
+
+
 rule multiqc:
     # Aggregates STAR alignment logs, (if trimming is enabled) TrimGalore!
     # + FastQC reports, the always-on raw FastQC reports, (if strandedness
@@ -359,6 +374,7 @@ rule multiqc:
         chimera_assembly=_chimera_assembly_mqc_inputs(),
         # Tracked so that editing it rebuilds the report (see common.smk).
         multiqc_config=MULTIQC_CONFIG,
+        sample_names="results/qc/multiqc_sample_names.tsv",
     output:
         html="results/qc/multiqc_report.html",
         data=directory("results/qc/multiqc_report_data"),
@@ -368,7 +384,8 @@ rule multiqc:
         # input so its edits are tracked, but its directory holds the
         # workflow's own default-config YAMLs and must never be scanned.
         indirs=lambda wc, input: sorted(
-            {os.path.dirname(f) for f in input if f != MULTIQC_CONFIG}
+            {os.path.dirname(f) for f in input
+             if f not in (MULTIQC_CONFIG, "results/qc/multiqc_sample_names.tsv")}
         ),
     threads: get_resources("multiqc")["threads"]
     resources:
@@ -388,6 +405,7 @@ rule multiqc:
         # from the run output alone.
         "( multiqc {params.extra} --force "
         "-c {input.multiqc_config} "
+        "--replace-names {input.sample_names} "
         "-o results/qc -n multiqc_report "
         "{params.indirs} "
         "> {log} 2>&1 ) || "
