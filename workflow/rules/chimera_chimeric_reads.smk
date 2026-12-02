@@ -388,8 +388,8 @@ rule chimera_te_mappability:
 rule chimera_evidence:
     # The unified gene-TE candidate catalogue: one row per (gene, TE
     # insertion) pair with every line of evidence either screen produced, and
-    # no score (chimera_evidence.py -- the confidence tier it used to carry
-    # was removed for lacking a validated weighting).  The two screens key
+    # an evidence_score it is sorted by (chimera_evidence.py); nothing is
+    # removed.  The two screens key
     # their output differently
     # -- junction rows are breakpoint-keyed, assembly rows transcript-keyed
     # -- so this is the only place they can be read side by side.

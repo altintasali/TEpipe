@@ -1,7 +1,8 @@
 # Chimera evidence: what has actually been measured
 
-This pipeline does not rank or score gene-TE chimera candidates (see
-`workflow/scripts/chimera_evidence.py` and `chimera_candidates_table_mqc.py`).
+`candidates.tsv.gz` is sorted by one evidence score (see "The evidence
+score" below); it removes nothing. The individual evidence flags stay
+unweighted.
 The report's "How to weigh this evidence" section explains what each signal
 *is* and how to read it, in wording that holds for any run. This document is
 the other half: the project's own measurements of those signals, each tied
@@ -9,7 +10,8 @@ to the specific cohort and restrictions it was measured under, so a reader
 can judge how far -- if at all -- a finding here should inform reading their
 own run.
 
-None of the measurements below has established a weighting for any signal.
+None of the measurements below has established a weighting for the
+individual flags.
 They are why some signals are already flagged "Read with care" or "Not
 validated" rather than treated as settled; they are not a substitute for
 checking your own `candidates.tsv.gz`.
@@ -527,11 +529,24 @@ evidence column, sorted by Screens only and re-sortable by clicking any
 other header -- a real count the reader can act on, not a score the
 pipeline asserts.
 
-## Next step
+## The evidence score
 
-The simulated and LRGASP measurements agree on direction (junction reads,
-screen agreement and recurrence separate supported calls; repetitive copies
-without junction reads do not hold up), but one real cell type is not
-enough to fix a threshold in the pipeline's own logic. The next step is the
-same measurement on a second real dataset with long-read support before any
-of it moves from this document into a default.
+`candidates.tsv.gz` carries `evidence_score` = log2(reads + 1) + samples / 2
++ 2 when the assembly screen found the pair, with reads = `cr_reads` +
+`sj_reads` and samples = the larger of `cr_max_samples` and
+`sj_max_samples`. The file is sorted by it, highest first.
+
+It was chosen and tested outside the pipeline, on simulated data and on
+real data with long-read isoforms from the same samples. Junction reads,
+then the samples they come from, then an assembled transcript separated
+real pairs from false ones; mappability, the unique-read fraction and the
+junction anchor added little. A model fitted on all the columns did no
+better than this fixed score on held-out data, and its weights would depend
+on sequencing depth and cohort size, so the score is not fitted.
+
+No tier or cutoff is drawn on it. Support rises smoothly with the score, so
+any cut would be arbitrary, and a tier reads as a verdict (see above). To
+shorten the list, take the top of the file or filter on the score.
+
+The Candidates table in the report and the candidates explorer still open
+sorted by Screens.

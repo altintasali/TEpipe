@@ -16,14 +16,22 @@ strictly coarser view than either source table -- to see the individual
 breakpoints or transcripts behind a row, go back to
 te-gene-chimeras.tsv.gz / candidates.tsv.gz using the same pair.
 
-This table reports evidence.  It does NOT score or rank candidates, and it
-does not decide which are real -- that is a manual call, made against these
-columns.  An earlier version carried a four-tier confidence ladder; it was
-removed because no experiment here established the relative weight of its
-rungs, and an early project measurement contradicted its top rung (see
-chimera_evidence_guide_mqc.py's "Screens / Found by" row, and
-docs/chimera-evidence.md for the measurement itself, its cohort and its
-restrictions).
+This table reports evidence and does not remove any pair. It sorts them by
+one score, which does not decide which pairs are real:
+
+  evidence_score    log2(reads + 1) + samples / 2 + 2 if the assembly screen
+                    found the pair, where reads = cr_reads + sj_reads and
+                    samples = max(cr_max_samples, sj_max_samples). Junction
+                    reads, the samples they come from and an assembled
+                    transcript were the columns that separated real calls
+                    from false ones; a model fitted on all the columns did
+                    no better (tested outside TEpipe). The file is sorted by
+                    it, highest first. No tier or cutoff is drawn on it:
+                    support rises smoothly with it, so any cut is arbitrary.
+
+An earlier version carried a four-tier confidence ladder built on screen
+counts; it was removed because no experiment here established the relative
+weight of its rungs (see docs/chimera-evidence.md).
 
 Six columns summarise what was observed, all deliberately unweighted, in
 three pairs -- which screens found it / how many, what SCREEN-BOUND quality
@@ -97,14 +105,9 @@ corroboration exists / how many:
 
 Neither count is a confidence score. Both weight every flag inside them
 equally, for the specific reason that no weighting has been validated here.
-The file is sorted by (n_screens, n_screen_evidence, n_corroboration), all
-descending, only so the order is deterministic and the densely-evidenced
-rows are easy to find; it is not a claim that those rows are correct.
-
-Read depth (cr_reads / cr_events) is deliberately NOT a
-flag in either count, because it looks like support and is not: the metric
-most inflated by artifacts -- a hot PCR chimera is often the deepest event
-in a run. It is still reported as a column.
+Read depth (cr_reads / cr_events) is NOT a flag in either count: a hot PCR
+chimera is often the deepest event in a run. It is reported as a column and
+enters evidence_score, where it is the strongest single signal.
 
 Chimeric-read events count toward a pair only when LOCAL: same
 chromosome and gene_te_distance <= --cr-max-distance (config
@@ -204,11 +207,12 @@ tested properly across more data; see chimera_evidence_guide_mqc.py for the
 report-facing version of this caveat. telocal_count/telocal_active are
 always reported regardless of the flag.
 
-Relative weight of the flags is exactly what has NOT been established, so
-the report states what is known about each one (see
-chimera_evidence_guide_mqc.py) rather than combining them.
+The flags in screen_evidence / corroboration are not weighted; the report
+states what is known about each one (see chimera_evidence_guide_mqc.py).
+evidence_score does not use them.
 """
 import argparse
+import math
 import os
 import sys
 
@@ -285,6 +289,7 @@ OUT_COLUMNS = [
     "te_position", "te_gene_distance_bp", "te_orientation",
     "te_mappability", "te_mappability_bin",
     "found_by", "n_screens", "chimera_status",
+    "evidence_score",
     "screen_evidence", "n_screen_evidence",
     "corroboration", "n_corroboration",
     "cr_events", "cr_reads", "cr_max_samples",
@@ -561,6 +566,10 @@ def main():
         if p["telocal_active"] == "yes":
             corroboration.append("telocal_expressed")
 
+        reads = p["cr_reads"] + p["sj_reads"]
+        samples = max(p["cr_max_samples"], p["sj_max_samples"])
+        score = math.log2(reads + 1) + samples / 2 + 2 * in_assembly
+
         rows.append({
             "gene_id": gene, "te_id": te,
             "te_subfamily": p["te_subfamily"], "te_family": p["te_family"],
@@ -573,6 +582,7 @@ def main():
             "found_by": found_by,
             "n_screens": n_screens,
             "chimera_status": "+".join(k for k in CALL_KINDS if k in p["kinds"]),
+            "evidence_score": round(score, 2),
             "screen_evidence": ",".join(screen_evidence) or ".",
             "n_screen_evidence": len(screen_evidence),
             "corroboration": ",".join(corroboration) or ".",
@@ -609,15 +619,9 @@ def main():
             "sj_max_overhang": p["sj_max_overhang"] if in_sj else ".",
         })
 
-    # Deterministic order: most screens first, then densest screen-bound
-    # evidence, then most corroboration, then alphabetical. This is a sort,
-    # not a verdict -- each count is flags without weighting them, and
-    # gene/te break ties so two runs of the same data produce byte-identical
-    # files. Nothing here says a row sorted first is real.
-    rows.sort(key=lambda r: (
-        -r["n_screens"], -r["n_screen_evidence"], -r["n_corroboration"],
-        r["gene_id"], r["te_id"],
-    ))
+    # Highest evidence_score first; gene/te break ties so two runs of the
+    # same data produce byte-identical files.
+    rows.sort(key=lambda r: (-r["evidence_score"], r["gene_id"], r["te_id"]))
 
     os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
     with open_write(args.out) as fh:

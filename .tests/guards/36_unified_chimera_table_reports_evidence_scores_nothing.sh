@@ -12,10 +12,11 @@ fixture_evidence
 # --- The unified table is the one place the three screens can be
 # compared. It used to carry a four-tier confidence ladder; that was
 # removed for lacking any validated weighting, so what is pinned here
-# is that it reports evidence and does NOT score: no tier column, read
+# is that the evidence flags stay unweighted: no tier column, read
 # depth creates no flag at all (the metric most inflated by artifacts),
 # TE expression creates a corroboration flag but never a screen-bound
-# one, and the sort is a deterministic count rather than a verdict.
+# one. The one ranking is evidence_score (reads, samples, assembly), with
+# no tier drawn on it; the file is sorted by it and keeps every row.
 if ! python3 workflow/scripts/chimera_evidence.py --junction "$T/ev/j.tsv.gz" \
       --assembly "$T/ev/a.tsv.gz" --out "$T/ev/out.tsv.gz" > "$T/ev/log" 2>&1; then
   echo "ERROR: chimera_evidence.py failed"; cat "$T/ev/log"; FAIL=1
@@ -87,12 +88,19 @@ check(s.get("found_by") == "assembly", "assembly-only pair mislabelled")
 check(s.get("telocal_active") == ".", "assembly-only pair must not claim a telocal verdict")
 check(s.get("screen_evidence") == "assembly_strand_match",
       "assembly-only pair's strand match must still be screen evidence")
-# deterministic: (n_screens, n_screen_evidence, n_corroboration) desc, then gene
-order = [(int(r[h.index("n_screens")]), int(r[h.index("n_screen_evidence")]),
-          int(r[h.index("n_corroboration")]), r[h.index("gene_id")]) for r in rows]
-check(order == sorted(order, key=lambda x: (-x[0], -x[1], -x[2], x[3])),
-      "rows must sort by n_screens desc, n_screen_evidence desc, "
-      f"n_corroboration desc, then gene_id; got {order}")
+# evidence_score = log2(reads + 1) + samples / 2 + 2 with assembly
+import math
+for (gene, te), r in d.items():
+    reads = int(r["cr_reads"]) + int(r["sj_reads"])
+    samples = max(int(r["cr_max_samples"]), int(r["sj_max_samples"]))
+    want = round(math.log2(reads + 1) + samples / 2 + 2 * ("assembly" in r["found_by"]), 2)
+    check(abs(float(r["evidence_score"]) - want) < 1e-9,
+          f"{gene}/{te}: evidence_score {r['evidence_score']}, expected {want}")
+check("confidence" not in h, "no confidence tier on top of evidence_score")
+# deterministic: evidence_score desc, then gene, then TE
+order = [(float(r[h.index("evidence_score")]), r[h.index("gene_id")], r[h.index("te_id")]) for r in rows]
+check(order == sorted(order, key=lambda x: (-x[0], x[1], x[2])),
+      f"rows must sort by evidence_score desc, then gene_id, te_id; got {order}")
 sys.exit(0 if ok else 1)
 PY
 fi

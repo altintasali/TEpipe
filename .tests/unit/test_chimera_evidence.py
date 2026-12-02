@@ -120,23 +120,17 @@ def test_without_assembly_every_pair_is_junction_only(tmp_path):
     assert "both_screens" not in rows[0]["screen_evidence"]
 
 
-def test_sort_is_deterministic_and_unweighted(tmp_path):
-    """(n_screens, n_screen_evidence, n_corroboration) desc, then gene, then
-    te -- three counts, not a ranking. All three rows here are cr-only
-    (n_screens=1, tied) and all carry a canonical motif (n_screen_evidence=1,
-    tied), so the tie-break that actually separates them is
-    n_corroboration (Zed's n_samples=3 earns multi_sample; Alpha/Beta's
-    n_samples=1 does not), then alphabetical."""
+def test_sort_is_by_evidence_score_then_alphabetical(tmp_path):
+    """evidence_score desc, then gene, then te: depth and samples raise a
+    pair; equal scores break alphabetically so the file is reproducible."""
     _, rows = run_evidence(
         tmp_path,
-        "j1\tZed\tT1\tsf\tfam\tLINE\tyes\tte_initiated\tno\t3\t5\n"    # n_corroboration=1
-        "j2\tAlpha\tT2\tsf\tfam\tLINE\tyes\tte_initiated\tno\t1\t5\n"  # n_corroboration=0
-        "j3\tBeta\tT3\tsf\tfam\tLINE\tyes\tte_initiated\tno\t1\t900\n"  # n_corroboration=0
+        "j1\tZed\tT1\tsf\tfam\tLINE\tyes\tte_initiated\tno\t3\t5\n"
+        "j2\tAlpha\tT2\tsf\tfam\tLINE\tyes\tte_initiated\tno\t1\t5\n"
+        "j3\tBeta\tT3\tsf\tfam\tLINE\tyes\tte_initiated\tno\t1\t900\n"
+        "j4\tAaron\tT4\tsf\tfam\tLINE\tyes\tte_initiated\tno\t1\t5\n"
     )
-    assert [r["gene_id"] for r in rows] == ["Zed", "Alpha", "Beta"], (
-        "ties break alphabetically, not by read depth"
-    )
-    assert [r["n_corroboration"] for r in rows] == ["1", "0", "0"]
+    assert [r["gene_id"] for r in rows] == ["Beta", "Zed", "Aaron", "Alpha"]
 
 
 def test_pairs_with_no_gene_or_te_are_dropped(tmp_path):
@@ -147,3 +141,17 @@ def test_pairs_with_no_gene_or_te_are_dropped(tmp_path):
         "j3\tG\tT\tsf\tfam\tLINE\tyes\tte_initiated\tno\t1\t5\n"
     )
     assert len(rows) == 1
+
+
+def test_evidence_score(tmp_path):
+    """evidence_score = log2(reads + 1) + samples / 2 + 2 with an assembled
+    transcript, and no tier drawn on it."""
+    junction = ("j1\tG1\tT1\tsf\tfam\tLINE\tyes\tte_initiated\tno\t1\t1\n"
+                "j2\tG2\tT2\tsf\tfam\tLINE\tyes\tte_initiated\tno\t2\t7\n"
+                "j3\tG3\tT3\tsf\tfam\tLINE\tyes\tte_initiated\tno\t1\t3\n")
+    assembly = "tx1\tT4\tsf\tfam\tLINE\tG4\tyes\tte_exonized\n"
+    header, rows = run_evidence(tmp_path, junction, assembly)
+    assert "confidence" not in header
+    by = {r["gene_id"]: r["evidence_score"] for r in rows}
+    assert by == {"G1": "1.5", "G2": "4.0", "G3": "2.5", "G4": "2.0"}
+    assert [r["gene_id"] for r in rows] == ["G2", "G3", "G4", "G1"]

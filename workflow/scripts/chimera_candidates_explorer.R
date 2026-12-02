@@ -250,9 +250,8 @@ df <- data.frame(
     stringsAsFactors = FALSE
 )
 # Row order is left exactly as chimera_evidence.py wrote it
-# (-n_screens, -n_screen_evidence, -n_corroboration, gene_id, te_id) -- not
-# re-sorted here, so this table and candidates.tsv.gz always agree on
-# order. chimera_candidates_table_mqc.py's own top-N selection now sorts on
+# (-evidence_score, gene_id, te_id) -- not re-sorted here; DT's initial
+# "order" below then opens the view on Screens. chimera_candidates_table_mqc.py's own top-N selection now sorts on
 # Screens only (see that script), because it shows a capped subset and
 # needs to disclose how that cap chooses rows; this table shows every row,
 # so there is no such choice to make or disclose.

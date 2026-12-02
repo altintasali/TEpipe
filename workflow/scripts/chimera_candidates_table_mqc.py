@@ -325,15 +325,9 @@ def main():
         r["_gene_label"] = symbols.get(r.get("gene_id", "."), r.get("gene_id", "."))
 
     # Selection: most screens first, ties broken alphabetically -- a sort
-    # that asserts nothing beyond screen count. candidates.tsv.gz's own
-    # order additionally breaks ties by n_screen_evidence/n_corroboration
-    # (see chimera_evidence.py), but this table no longer shows either of
-    # those as columns, so re-using the file's finer tie-break here would
-    # silently choose which rows are shown on signals the reader can no
-    # longer see or verify -- the report and the file therefore do NOT
-    # always agree on row order within a tied Screens value any more.
-    # candidates.tsv.gz remains the source of truth for the full, finely
-    # sorted catalogue.
+    # that asserts nothing beyond screen count. candidates.tsv.gz itself is
+    # sorted by evidence_score, a column this table does not show, so the
+    # report and the file do not share an order.
     rows.sort(key=lambda r: (
         -_int(r.get("n_screens")), r["_gene_label"], r.get("te_id", "."),
     ))
