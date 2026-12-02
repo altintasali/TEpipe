@@ -83,16 +83,15 @@ COLUMNS = [
     ("te_mappability", "TE mappability",
      "Share of this TE copy's 50-mers STAR maps exactly once in the genome "
      "(0-1), from the reference alone. Reads from a repetitive copy (< 0.2) "
-     "can belong to a near-identical one: on simulated data calls on such "
-     "copies were right about half as often as on unique ones, mostly calls "
-     "with no SJ read -- a signal, not a filter; see the guide. Blank when "
+     "can belong to a near-identical one, above all when no SJ read backs "
+     "the call -- a signal, not a filter; see the guide. Blank when "
      "chimera.te_mappability is off.", "fracna"),
     ("evidence_score", "Score",
      "evidence_score in candidates.tsv.gz: log2(reads + 1) + samples / 2, "
      "+ 2 when the assembly screen found the pair (reads = CR reads + SJ "
      "reads; samples = the larger of CR samples / SJ samples). Junction "
      "reads, the samples they come from and an assembled transcript were "
-     "what separated pairs confirmed by long reads from the rest; the "
+     "what separated real pairs from false ones in testing; the "
      "table opens sorted by it. A ranking of the pair's own evidence, not "
      "a verdict -- no cutoff is drawn on it.", "float"),
     ("n_screens", "Screens",
@@ -361,9 +360,8 @@ def main():
     note_help = (
         "<p>Score = log2(reads + 1) + samples / 2, + 2 when the assembly "
         "screen found the pair; reads = CR reads + SJ reads, samples = the "
-        "larger of CR samples / SJ samples. Tested outside the pipeline, on "
-        "simulated data and on real data with long-read isoforms from the "
-        "same samples: junction reads, then the samples they come from, "
+        "larger of CR samples / SJ samples. Tested outside the pipeline: "
+        "junction reads, then the samples they come from, "
         "then an assembled transcript separated confirmed pairs from the "
         "rest, and a model fitted on all the columns did no better. Support "
         "rises smoothly with Score, so no cutoff is drawn on it.</p>"

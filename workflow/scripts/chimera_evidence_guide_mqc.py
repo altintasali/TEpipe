@@ -177,9 +177,7 @@ def signals(sj_require_canonical, star_two_pass=None):
             "not from the reads.",
             "Reads from a copy with near-identical paralogs can be placed "
             "on the wrong one, and a transcript assembled from them lands "
-            "on the wrong gene. On simulated data (TEpipe_benchmark) calls "
-            "on repetitive copies were right 0.47 of the time against 0.90 "
-            "on unique ones, and most of the wrong ones had no "
+            "on the wrong gene, and such a call often has no "
             "splice-junction read. A repetitive copy with no SJ read is the "
             "combination to check by hand. A signal, never a filter or a "
             "score.",

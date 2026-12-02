@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Guard 81: an assembly te_exonized call needs TE sequence the annotation lacks
 #
-# On simulated data (TEpipe_benchmark, 600 planted chimeras) most of the
+# In testing, most of the
 # assembly screen's false novel calls were te_exonized calls on ordinary
 # transcripts:
 #   - an annotated internal exon that contains a TE (the TE is already

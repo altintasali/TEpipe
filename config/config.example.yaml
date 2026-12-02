@@ -308,10 +308,9 @@ chimera:
     # StringTie --merge drops an input transcript whose TPM or FPKM is below
     # this in every sample (its -T and -F; StringTie's own default is 1).
     # Lower it to keep weakly expressed novel structures a sample assembled.
-    # On LRGASP mouse ES reads 0.3 raised recall 0.87 -> 0.89 (te_terminated
-    # 0.54 -> 0.64) but doubled the assembly screen's calls and cut their
-    # long-read support 0.64 -> 0.43, so "found by assembly" means less
-    # (docs/chimera-evidence.md). 0.3 for discovery; 1 keeps it a corroboration.
+    # A lower floor finds more chimeras but adds many weakly supported
+    # assembly calls, so "found by assembly" means less. 0.3 for discovery;
+    # 1 keeps it a corroboration.
     merge_min_expression: 1
     outputs:
       # Write a BED track (results/chimera/assembly/igv/candidates.bed)
@@ -377,8 +376,8 @@ chimera:
   # Per-copy TE mappability in candidates.tsv.gz (te_mappability,
   # te_mappability_bin): the fraction of each called TE copy's 50-mers that
   # STAR places uniquely, with the run's own index -- one extra STAR job.
-  # Reported, never a filter: on simulated data, calls on repetitive copies
-  # (< 0.2) were right about half as often as calls on unique ones.
+  # Reported, never a filter: reads from a repetitive copy (< 0.2) can
+  # belong to a near-identical one.
   te_mappability: true
 
 # Locus-level TE quantification (TElocal) -- a complement to TEcount's

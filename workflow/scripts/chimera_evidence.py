@@ -148,11 +148,10 @@ filtered on:
   te_mappability       the fraction of the copy's 50-mers STAR maps exactly
                        once in the genome (chimera_te_mappability.py)
   te_mappability_bin   unique (>= 0.8), moderate (>= 0.2), repetitive (< 0.2).
-                       On simulated data (TEpipe_benchmark) calls on
-                       repetitive copies were right 0.47 of the time vs 0.90
-                       on unique ones -- mostly assembly-only calls with no
-                       junction read, on paralogous genes: reads from a
-                       near-identical copy assembled at the wrong one. A
+                       Calls on repetitive copies are wrong more often --
+                       mostly assembly-only calls with no junction read, on
+                       paralogous genes: reads from a near-identical copy
+                       assembled at the wrong one. A
                        repetitive copy with no junction read (sj_reads 0) is
                        the combination to look at twice.
 

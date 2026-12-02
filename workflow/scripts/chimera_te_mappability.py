@@ -2,9 +2,8 @@
 """How uniquely reads can place on each TE copy the chimera screens named.
 
 Reads from a TE copy with near-identical paralogs map to several places, and
-a chimera called on such a copy may belong to another one: on simulated data
-(TEpipe_benchmark) calls on repetitive copies were right 0.47 of the time vs
-0.90 on unique ones, mostly assembly-only calls on paralogous genes. This
+a chimera called on such a copy may belong to another one, mostly
+assembly-only calls on paralogous genes. This
 measures it per copy, from the reference alone:
 
   te_mappability   the fraction of the copy's 50-mers (step 10, plus the last

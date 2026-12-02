@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # Guard 85: per-copy TE mappability reaches the candidates
 #
-# On simulated data (TEpipe_benchmark) calls on repetitive TE copies were
-# right 0.47 of the time vs 0.90 on unique ones -- mostly assembly-only calls
-# on paralogous genes -- and nothing in candidates.tsv.gz said a copy was
+# Calls on repetitive TE copies are wrong more often -- mostly assembly-only
+# calls on paralogous genes -- and nothing in candidates.tsv.gz said a copy was
 # repetitive. chimera_te_mappability.py now measures it: the fraction of the
 # copy's 50-mers STAR maps exactly once, with the run's own index (sequence
 # read from the index's Genome file). STAR itself cannot run here, so this

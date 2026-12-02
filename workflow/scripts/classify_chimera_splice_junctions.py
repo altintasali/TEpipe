@@ -89,8 +89,8 @@ existing consumers of this column keep working):
     (chimera_splice_junctions_counts.py). This used to be decided from the
     annotation (te_exonized when the gene has an annotated exon downstream
     of the donor), which says nothing about whether this transcript comes
-    back out of the TE: on simulated data every TE-terminated transcript
-    leaving an internal exon was typed te_exonized (TEpipe_benchmark).
+    back out of the TE: every TE-terminated transcript leaving an internal
+    exon was typed te_exonized.
     A TE exon whose second junction was not seen is typed by the side that
     was (te_terminated or te_initiated).
 

@@ -133,8 +133,8 @@ CHIMERA_CALL_TYPES = NOVEL_CALL_TYPES | ANNOTATED_CALL_TYPES | ANTISENSE_CALL_TY
 CALL_KINDS = ("novel", "annotated", "antisense")
 
 
-# Longest TE exon te_exon_partners pairs across (entry acceptor to exit donor):
-# simulated TE exons were 116 bp median, 214 bp 95th percentile (TEpipe_benchmark).
+# Longest TE exon te_exon_partners pairs across (entry acceptor to exit donor);
+# TE exons are typically a few hundred bp at most.
 MAX_TE_EXON_BP = 500
 
 
@@ -157,9 +157,8 @@ def te_exon_partners(junctions, max_exon=MAX_TE_EXON_BP):
     gene's annotated exons downstream of the donor say nothing about whether
     THIS transcript comes back out of the TE. Typing gene_to_te from the
     annotation called every TE-terminated transcript that leaves an internal
-    exon te_exonized (0 of 172 simulated te_terminated chimeras typed right,
-    TEpipe_benchmark); requiring the exit from the same TE copy missed TE
-    exons that are only partly TE (44 of 117 long-read-derived ones)."""
+    exon te_exonized; requiring the exit from the same TE copy missed TE
+    exons that are only partly TE."""
     ins, outs = {}, {}
     for key, direction, gene, te, strand, s, e, ctype in junctions:
         if strand not in ("+", "-") or gene in (None, ".", ""):

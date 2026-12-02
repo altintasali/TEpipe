@@ -340,169 +340,13 @@ StringTie's 3' ends are imprecise.
   not evidence; keep these classes out of orientation summaries, as the
   orientation measurement above did.
 
-### Simulated benchmark -- measured against a known truth (TEpipe_benchmark)
-
-Unlike everything above, these numbers come from simulated RNA-seq with
-planted chimeras: full GRCm38, 600 chimeras (200 each te_initiated /
-te_exonized / te_terminated, 1-100 TPM) plus 500 negatives (antisense,
-TE-only, read-through, alternative exon next to a TE, spliced antisense),
-2 groups x 4 samples x 20M pairs, and a second design whose chimeras are
-taken from ENCODE4 long-read transcript models. A call is a novel
-(gene_id, te_id) pair of `candidates.tsv.gz`. They show what the screens do
-on clean, known structures, not what they do on a real cohort.
-
-Release v0.16.0 vs the classification fixes (assembly: an internal exon is
-`te_exonized` only when its TE adds non-annotated sequence, otherwise
-`annotated_internal_exon_embedded_te`; TE overlap of internal/last exons
-without the breakpoint tolerance; a last exon entered at an annotated
-splice acceptor, or a TE first exon leaving at an annotated donor, is
-`annotated_exon_extended_into_te`, not `te_terminated` / `te_initiated`.
-SJ: `te_exonized` needs both sides of the TE exon), PE 2x100 stranded:
-
-| | v0.16.0 | fixes |
-|---|---|---|
-| recall (any type) | 0.91 | 0.91 |
-| novel calls | 1,539 | 662 |
-| precision | 0.36 | 0.83 |
-| precision, seen in >= 2 samples | 0.44 | 0.95 |
-| type right (any screen) | 0.87 | 0.90 |
-| SJ: te_terminated typed right | 0 / 172 | 172 / 172 |
-| long-read design: precision | 0.26 | 0.82 |
-| long-read design: SJ te_exonized typed right | 29 / 149 | 137 / 149 |
-
-Typed recall was unchanged on all 11 runs (PE / SE, stranded /
-unstranded, 5-20M pairs); precision was 2-3 times the release's on each
-(SE 76 stranded 0.55 -> 0.86 and 5M pairs 0.65 -> 0.89 from the
-annotated-donor rule alone: 5'-truncated assemblies are commonest at low
-coverage). Before the
-fixes, 941 of 984 false calls came from the assembly screen: annotated
-internal exons containing a TE, exons ending a few bp before a TE, and
-annotated exons running on into a TE (read-through, retained introns: no
-planted TE-terminated transcript was entered at an annotated acceptor;
-after the other fixes 92 false calls on this run were), and 5'-truncated
-assemblies starting in an annotated exon that holds a TE (30 false
-te_initiated calls; no planted one left its TE exon at an annotated donor).
-By called type, te_initiated is still the least precise (0.77, vs 0.84
-te_terminated, 0.89 te_exonized); about 20 of its false calls are
-multi-copy gene families assembled from a paralog's reads.
-
-Signals on the same data (v0.16.0, PE stranded): `sj_canonical` and
-`Replicated` separate true from false calls (precision 0.46 vs 0.09 and
-0.44 vs 0.17); `assembly_strand_match` is inverted (0.31 when yes, 0.78
-when no); `telocal_expressed` was set on 4 calls. Still not a weighting:
-simulated background is simpler than a real transcriptome.
-
-Chimera count matrices, same data (25% of the planted chimeras change
-4-fold between groups; DESeq2 `~ group` on each
-`gene_te_chimera_counts_matrix.tsv.gz` as published): the SJ matrix found
-109 of 150 changing chimeras, 0.88 of what the true junction counts allow
-with 4 vs 4 samples; the assembly matrix 106 (0.71); either matrix 126
-(0.85). No significant chimera had the wrong sign on any of the 11 runs,
-fold changes came out at the planted 4 (median |log2FC| 1.8-2.2), and 7 of
-356 constant chimeras were called DE. Each matrix only has the chimeras its
-own screen detected -- test both. On the long-read design either matrix
-found 0.74 of what the true counts allow.
-
-TE mappability, same data: the share of a TE copy's 50-mers STAR maps
-uniquely, for the planted segment and for the copy each call names. On
-repetitive copies (< 0.2) recall drops to 0.77 (vs 0.93 on unique ones),
-and precision drops further, to 0.47 (vs 0.90): they carry 11% of the
-branch's calls and 36% of its false ones. Those false calls are mostly
-assembly-only, with no junction read, on paralogous genes (MT2C_Mm,
-RLTR26_Mus, RMER19A copies): multi-mapped reads assembled at the wrong
-copy. Leaving out calls on a repetitive copy with no SJ read would drop
-16-33 false calls per run for 5-10 true ones (precision +0.03-0.04). The
-candidates table now carries `te_mappability` / `te_mappability_bin`
-(rule `chimera_te_mappability`) so that combination can be seen; it is
-reported, not filtered on.
-
-### Real data -- LRGASP mouse ES cells against long-read isoforms (TEpipe_benchmark)
-
-This branch on the LRGASP mouse ES Illumina reads (3 PE libraries), scored
-against ENCODE4 long-read transcript models of the same cells. A call is
-supported when an ES long-read isoform has an exon on the called TE copy
-and another on a same-strand exon of the gene. Long reads miss weakly
-expressed transcripts, so support is a lower bound on precision; recall is
-over the 347 ES long-read TE-gene isoforms (TPM >= 1) not in GENCODE.
-
-Recall is 0.87, as in the simulation (SJ screen 0.79, assembly 0.55, CR
-0.01). te_terminated is the weakest type here (0.54) though not in the
-simulation (0.93): see below. 0.20 of the 11,101
-novel calls are supported, and the difference from the simulation is a
-tail it lacks: 62% of calls rest on 1-2 junction reads, 8% of those
-supported. Supported fraction by group:
-
-| Calls | n | supported |
-|---|---|---|
-| SJ only | 9,413 | 0.13 |
-| CR only | 569 | 0.53 |
-| Assembly + SJ | 547 | 0.68 |
-| CR + assembly (+/- SJ) | 253 | 0.97 |
-| SJ reads 1-2 / 3-5 / 6-20 / > 20 | 6,857 / 1,185 / 1,110 / 897 | 0.08 / 0.14 / 0.29 / 0.71 |
-| no junction read, unique / repetitive copy | 758 / 112 | 0.67 / 0.16 |
-
-What a filter on these columns would buy (supported / recall, calls kept):
-
-| Keep a call if | |
-|---|---|
-| (no filter) | 0.20 / 0.87 (11,101) |
-| Screens >= 2 | 0.77 / 0.46 (848) |
-| seen in >= 2 samples | 0.32 / 0.75 (3,597) |
-| SJ-only calls have >= 3 junction reads | 0.40 / 0.85 (4,380) |
-| SJ-only calls have >= 5 junction reads | 0.48 / 0.84 (3,484) |
-| SJ-only calls have >= 10 junction reads | 0.57 / 0.82 (2,692) |
-
-So on real data the junction-read count of SJ-only calls carries most of
-the precision for little recall; Screens >= 2 and sample recurrence are
-precise but drop a quarter to half of what is recoverable. There is no
-knee in the read threshold, and the pipeline still does not apply one: the
-right cut depends on the use (candidate discovery vs. a short list to
-validate). Sorting the Candidates table on SJ reads within SJ-only rows is
-the practical way to read it.
-
-Why te_terminated is recovered less often on real data. In most of the 39
-long-read te_terminated isoforms the splice acceptor is outside the TE:
-the gene splices into a new last exon and the TE, often a B1/B2/B3 SINE,
-sits 0.1-2 kb further on and supplies the 3' end. The SJ screen cannot
-name such a TE by design (no junction touches it); only the assembly screen
-can, and it missed 27. In 10 of those a sample had assembled the novel
-junction but `stringtie --merge` dropped it under its 1 TPM / 1 FPKM floor
-(the same was true of 25 missed te_exonized and 15 te_initiated
-isoforms). One more was a transcript with TEs at both ends, reported by its
-first-exon TE only (one event per assembled transcript). Planted
-te_terminated chimeras splice into the TE itself, which is why the
-simulation did not show this.
-
-The merge floor is now `chimera.assembly.merge_min_expression` (default 1,
-StringTie's own). On the same reads:
-
-| merge floor | recall | te_terminated | novel calls | calls with assembly | supported |
-|---|---|---|---|---|---|
-| 1 (default) | 0.867 | 0.54 | 11,101 | 1,071 | 0.64 |
-| 0.3 | 0.885 | 0.64 | 11,484 | 2,001 | 0.43 |
-| 0 | 0.888 | 0.64 | 11,757 | 2,732 | 0.33 |
-
-A lower floor finds weakly expressed isoforms but lets about a thousand
-SJ-only calls pick up a weak assembled transcript, so "found by assembly"
-stops being the corroboration it is at the default (assembly + SJ calls
-0.68 supported at 1, 0.46 at 0.3). The default stays 1; 0.3 keeps almost
-all of the gain for discovery work.
-
-The CR screen recovered none of the planted chimeras and 0.01 of the
-long-read isoforms. That is by construction, not a sensitivity gap: STAR
-reports a read as chimeric only when one linear spliced alignment cannot
-explain it, and a cis splice into or out of a TE is an ordinary spliced
-alignment. Its calls are well supported (0.53 alone, 0.97 with assembly)
-because the gene-TE pairs it names also carry other evidence.
-
 ## Not yet measured
 
 - **SJ-screen agreement** as such (the orientation result above shows
   agreement tracking real signal, but agreement was not measured against
   a chance rate the way the CR+assembly comparison was).
 - **Three-screen agreement** (`n_screens == 3`).
-- **Any of the above on a second cohort** with a long-read reference beyond
-  LRGASP ES cells (one cell type, 3 libraries).
+- **Any of the above on a second cohort.**
 - **Condition-aware replication** -- whether `Replicated` (seen in more than
   one sample) means something different when the samples span different
   experimental conditions vs. technical replicates of the same one.
@@ -533,13 +377,12 @@ evidence score below, which was tested before it was used.
 `sj_reads` and samples = the larger of `cr_max_samples` and
 `sj_max_samples`. The file is sorted by it, highest first.
 
-It was chosen and tested outside the pipeline, on simulated data and on
-real data with long-read isoforms from the same samples. Junction reads,
-then the samples they come from, then an assembled transcript separated
-real pairs from false ones; mappability, the unique-read fraction and the
-junction anchor added little. A model fitted on all the columns did no
-better than this fixed score on held-out data, and its weights would depend
-on sequencing depth and cohort size, so the score is not fitted.
+It was chosen and tested outside the pipeline. Junction reads, then the
+samples they come from, then an assembled transcript separated real pairs
+from false ones; mappability, the unique-read fraction and the junction
+anchor added little. A model fitted on all the columns did no better than
+this fixed score, and its weights would depend on sequencing depth and
+cohort size, so the score is not fitted.
 
 No tier or cutoff is drawn on it. Support rises smoothly with the score, so
 any cut would be arbitrary, and a tier reads as a verdict (see above). To

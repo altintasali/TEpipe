@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Guard 83: an assembly te_terminated call needs a new splice into the last exon
 #
-# On simulated data (TEpipe_benchmark) most of the assembly screen's remaining
+# In testing, most of the assembly screen's remaining
 # false novel calls were te_terminated calls whose TE-bearing last exon starts
 # at an ANNOTATED splice acceptor and simply runs on into a TE: read-through
 # past the gene end, intron retention, a longer 3' UTR. Their splicing is the
 # annotation's, so they are now annotated_exon_extended_into_te (counted as
-# annotated, like an annotated_splice junction). Every planted TE-terminated
-# transcript had a novel acceptor; those stay te_terminated.
+# annotated, like an annotated_splice junction). A TE-terminated transcript
+# with a novel acceptor stays te_terminated.
 #
 # Run on its own:   .tests/guards/83_assembly_te_terminated_needs_novel_acceptor.sh
 # Run all guards:   .tests/guards/run.sh

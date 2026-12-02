@@ -101,7 +101,7 @@ def test_one_junction_into_a_te_is_terminated_even_if_the_gene_continues(tmp_pat
     """gene_to_te alone: te_terminated, although the annotation has a further
     exon downstream -- one junction does not show this transcript comes back
     out of the TE (typing it te_exonized from the annotation mistyped every
-    simulated TE-terminated transcript leaving an internal exon)."""
+    TE-terminated transcript leaving an internal exon)."""
     rows = classify(
         tmp_path,
         genes="chr1\t99\t8000\tXyz\t.\t+\n",

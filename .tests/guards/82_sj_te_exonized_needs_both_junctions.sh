@@ -3,9 +3,9 @@
 #
 # A gene_to_te junction was typed te_exonized whenever the gene has an
 # annotated exon downstream of the donor, te_terminated otherwise. That says
-# nothing about whether the transcript comes back out of the TE: on
-# simulated data every TE-terminated transcript leaving an internal exon was
-# typed te_exonized (0 of 172, TEpipe_benchmark). Now te_exonized needs the
+# nothing about whether the transcript comes back out of the TE: every
+# TE-terminated transcript leaving an internal exon was typed te_exonized.
+# Now te_exonized needs the
 # other side of the TE exon: a junction back into the same gene, same strand,
 # <= 500 bp after the entry, leaving from a TE (any copy) or from non-TE sequence
 # (a partly-TE exon) but not from an annotated exon -- within a sample in the

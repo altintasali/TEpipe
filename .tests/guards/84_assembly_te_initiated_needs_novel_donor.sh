@@ -1,14 +1,13 @@
 #!/usr/bin/env bash
 # Guard 84: an assembly te_initiated call needs a new splice out of the TE exon
 #
-# On simulated data (TEpipe_benchmark) a third of the assembly screen's false
+# In testing, a third of the assembly screen's false
 # te_initiated calls were 5'-truncated assemblies of ordinary transcripts:
 # StringTie started the transcript in an annotated internal exon that holds a
 # TE, so its TSS fell in the TE, and its first junction was the annotation's
 # own. A TE first exon that leaves at an ANNOTATED splice donor is now
-# annotated_exon_extended_into_te (the 5' counterpart of guard 83). Every
-# planted TE-initiated transcript left its TE exon at a new donor; those stay
-# te_initiated.
+# annotated_exon_extended_into_te (the 5' counterpart of guard 83). A TE
+# first exon that leaves at a new donor stays te_initiated.
 #
 # Run on its own:   .tests/guards/84_assembly_te_initiated_needs_novel_donor.sh
 # Run all guards:   .tests/guards/run.sh

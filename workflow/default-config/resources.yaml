@@ -515,7 +515,7 @@ resources:
     # (~12.5 GB at 84 samples).
     # Peak RSS also follows depth: 4 deep brain samples (51-88M read pairs,
     # 41 MB of gzipped per-sample tables) peaked at 5.1 GB, over the 2.5 GB
-    # the per-sample term gives; 3 LRGASP ES samples (17 MB) at 1.6 GB.
+    # the per-sample term gives; 3 mouse ES samples (17 MB) at 1.6 GB.
     # That is 90-125 MB of RSS per MB of input; mem_per_input_mb 150 gives
     # 8.2 GB and 4.5 GB there. Retries double and triple the allocation.
     threads: 2

@@ -22,9 +22,9 @@ are ordered 5'->3' by the transcript's own strand, then, in priority order:
      the annotation's own splicing with only the 5' end in the TE (a
      5'-truncated assembly starting in an annotated exon that holds a TE,
      or an exon extended upstream into one) ->
-     annotated_exon_extended_into_te. On simulated data (TEpipe_benchmark)
-     no planted TE-initiated transcript left its TE exon at an annotated
-     donor; 30 (main) and 41 (long-read) false te_initiated calls did.
+     annotated_exon_extended_into_te. A TE-initiated transcript's junction
+     out of the TE is new; leaving at an annotated donor made false
+     te_initiated calls in testing.
   3. TSS-in-TE as above, no downstream exon matches any annotated gene ->
      te_initiated_intergenic (a fully novel, TE-driven transcript)
   4. (else) last exon overlaps a TE, an earlier exon matches an annotated
@@ -39,10 +39,8 @@ are ordered 5'->3' by the transcript's own strand, then, in priority order:
      with only the 3' end running on into the TE (read-through past the
      gene end, intron retention, a longer 3' UTR) ->
      annotated_exon_extended_into_te. te_terminated needs the splice into
-     the last exon to be new: on simulated data (TEpipe_benchmark) every
-     planted TE-terminated transcript had a novel acceptor, while
-     annotated-acceptor extensions made most of the assembly screen's false
-     te_terminated calls.
+     the last exon to be new: annotated-acceptor extensions made most of
+     the assembly screen's false te_terminated calls in testing.
   5. (else) an internal exon (not first, not last) overlaps a TE with bases
      that are not annotated exon sequence on the transcript's strand, and
      some other exon matches an annotated gene -> te_exonized. When every
@@ -51,9 +49,9 @@ are ordered 5'->3' by the transcript's own strand, then, in priority order:
      annotated_internal_exon_embedded_te, the internal counterpart of 1. and 4.
   Last and internal exons must overlap the TE itself: the breakpoint
   tolerance applies to the TSS (first exon) only. With +/- tolerance an
-  exon ending a few bp before a TE counted as TE-derived; on simulated data
-  (TEpipe_benchmark) that, and annotated internal exons containing a TE,
-  made most of the assembly screen's false te_exonized calls.
+  exon ending a few bp before a TE counted as TE-derived; that, and
+  annotated internal exons containing a TE, made most of the assembly
+  screen's false te_exonized calls in testing.
 A transcript whose first exon overlaps a TE (and clears the TSS-in-TE gate)
 never falls through to the te_terminated/te_exonized checks even if a later
 exon also touches a TE -- first-exon evidence takes priority; this only
@@ -435,11 +433,10 @@ def main():
             elif annotated_splice_site(first_s, first_e, strand, exons_track,
                                        chrom, tol, "donor"):
                 # The TE first exon leaves at an annotated donor: the
-                # annotation's own splicing with only the 5' end new -- on
-                # simulated data a 5'-truncated assembly of the gene starting
-                # in an annotated internal exon that holds a TE, never a
-                # planted TE-initiated transcript (its junction out of the
-                # TE is new).
+                # annotation's own splicing with only the 5' end new -- a
+                # 5'-truncated assembly of the gene starting in an annotated
+                # internal exon that holds a TE, not a TE-initiated
+                # transcript (its junction out of the TE is new).
                 chimera_type = ANNOTATED_EXON_EXTENSION
             else:
                 chimera_type = "te_initiated"
