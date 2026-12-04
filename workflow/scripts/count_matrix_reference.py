@@ -13,8 +13,10 @@ least --min-samples samples (cr_max_samples / sj_max_samples):
   assembly   every assembled transcript the pair lists
              (assembly_transcript_ids), exon chain from stringtie_merge.gtf.
   junctions  pairs without an assembled transcript, from their unannotated
-             splice-junction events (gene_to_te_downstream counts as
-             gene_to_te) and chimeric-read events (same chromosome, both sides
+             splice-junction events (the near-TE routes gene_to_te_downstream
+             and te_upstream_to_gene count as gene_to_te / te_to_gene, the
+             TE exon then running from the splice site into the TE) and
+             chimeric-read events (same chromosome, both sides
              on the gene's strand). In the gene's sense:
                te_to_gene  TE exon (from the donor back towards the TE copy's
                            start, at most --te-exon-max bp) + gene part from
@@ -28,14 +30,22 @@ least --min-samples samples (cr_max_samples / sj_max_samples):
              site, that exon cut at the site; else (site in an intron)
              --site-exon bp from the site alone.
 
+TE-initiated transcripts with no gene (the assembly screen's
+te_initiated_intergenic, with --assembly-transcripts): each assembled
+transcript at >= --min-tpm in >= --min-samples samples (--assembly-tpm) is a
+target too, summed per TE into a TETX:<te_id> row. Unspliced assembled TE
+transcripts are not: their reads already land on the TE locus row.
+
 Writes, in --outdir:
   chimera_models.gtf   the models (gene_id = the gene; te_id, model_source)
-  chimera_models.tsv   model_id, gene_id, te_id, source, n_exons
+  chimera_models.tsv   model_id, gene_id ("." for TETX), te_id, source,
+                       n_exons
   targets.gtf          all targets, for STAR genomeGenerate --sjdbGTFfile
   targets.fa           their sequences, for salmon
   targets.tsv          target_id -> feature (row of the count matrix:
                        gene_id, CHIM:<gene_id>:<te_id> or the TE locus as
-                       TElocal names it), kind (gene | chimera | te)
+                       TElocal names it, TETX:<te_id>), kind (gene |
+                       chimera | te_transcript | te)
 """
 import argparse
 import os
@@ -49,6 +59,11 @@ import pysam
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gz_io import open_read  # noqa: E402
 
+# splice-junction directions that make a model, as the side the TE is on;
+# the near-TE routes (chimera_splice_junctions_te_downstream.py) splice a few
+# hundred bp from the TE, inside the same exon
+SJ_DIRECTION = {"te_to_gene": "te_to_gene", "te_upstream_to_gene": "te_to_gene",
+                "gene_to_te": "gene_to_te", "gene_to_te_downstream": "gene_to_te"}
 ATTR = re.compile(r'(\S+) "([^"]*)"')
 COMP = str.maketrans("ACGTNacgtn", "TGCANtgcan")
 
@@ -142,12 +157,12 @@ def build_models(a, by_gene):
     ev = read_table(a.sj_events)
     if ev is not None:
         ev = ev[(ev.gtf_annotated_intron == "no")
-                & ev.direction.isin(["te_to_gene", "gene_to_te", "gene_to_te_downstream"])]
+                & ev.direction.isin(list(SJ_DIRECTION))]
         for r in ev.itertuples():
             if (r.gene_id, r.te_id) in pairs:
                 s, e = int(r.intron_start), int(r.intron_end)
                 D, A = (s, e) if r.gene_strand == "+" else (e, s)
-                junc[(r.gene_id, r.te_id)].append((r.direction.replace("_downstream", ""), r.chrom, r.gene_strand, D, A))
+                junc[(r.gene_id, r.te_id)].append((SJ_DIRECTION[r.direction], r.chrom, r.gene_strand, D, A))
     cr = read_table(a.cr_events)
     if cr is not None:
         for r in cr.itertuples():
@@ -190,10 +205,17 @@ def build_models(a, by_gene):
         return [(site, site + w)]
 
     def te_exon(T, strand, direction, D, A):
+        """The exon from the splice site into the TE, at most --te-exon-max
+        bp of TE (the site is in the TE, or a near-TE route's site short of
+        it)."""
         cap = a.te_exon_max
         if direction == "te_to_gene":   # TE is the donor side
-            return (max(T["start"], D - 1 - cap), D - 1) if strand == "+" else (D, min(T["end"], D + cap))
-        return (A, min(T["end"], A + cap)) if strand == "+" else (max(T["start"], A - 1 - cap), A - 1)
+            if strand == "+":
+                return (max(T["start"], min(D - 1, T["end"]) - cap), D - 1)
+            return (D, min(T["end"], max(D, T["start"]) + cap))
+        if strand == "+":
+            return (A, min(T["end"], max(A, T["start"]) + cap))
+        return (max(T["start"], min(A - 1, T["end"]) - cap), A - 1)
 
     def ok(ex):
         return all(s < e for s, e in ex) and all(e1 <= s2 for (_, e1), (s2, _) in zip(ex, ex[1:]))
@@ -234,12 +256,34 @@ def build_models(a, by_gene):
     return pairs, models
 
 
+def te_transcripts(a):
+    """[(".", te_id, "assembly_intergenic", chrom, strand, exons)] for the
+    assembly screen's te_initiated_intergenic transcripts expressed in
+    enough samples."""
+    if not (a.assembly_transcripts and a.assembly_gtf):
+        return []
+    t = pd.read_csv(a.assembly_transcripts, sep="\t", dtype=str, low_memory=False)
+    t = t[t.chimera_type == "te_initiated_intergenic"]
+    if a.assembly_tpm and len(t):
+        tpm = pd.read_csv(a.assembly_tpm, sep="\t", index_col=0)
+        n = (tpm >= a.min_tpm).sum(axis=1)
+        t = t[t.transcript_id.map(n).fillna(0) >= a.min_samples]
+    asm = gtf_transcripts(a.assembly_gtf, keep=set(t.transcript_id))
+    out = [(".", te, "assembly_intergenic", asm[tid]["chrom"], asm[tid]["strand"], asm[tid]["exons"])
+           for tid, te in zip(t.transcript_id, t.te_id) if tid in asm]
+    print(f"TE-initiated intergenic transcripts in >= {a.min_samples} samples: {len(out)}")
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--candidates", required=True, help="results/chimera/candidates.tsv.gz")
     ap.add_argument("--sj-events", help="splice_junctions/all_events.tsv.gz (screen off: omit)")
     ap.add_argument("--cr-events", help="chimeric_reads/all_events.tsv.gz")
     ap.add_argument("--assembly-gtf", help="assembly/stringtie_merge.gtf (screen off: omit)")
+    ap.add_argument("--assembly-transcripts", help="assembly/transcripts.tsv.gz (screen off: omit)")
+    ap.add_argument("--assembly-tpm", help="assembly/tpm_matrix.tsv.gz")
+    ap.add_argument("--min-tpm", type=float, default=1.0)
     ap.add_argument("--gtf", required=True)
     ap.add_argument("--te-gtf", required=True)
     ap.add_argument("--fasta", required=True)
@@ -255,6 +299,7 @@ def main():
     for t in gencode.values():
         by_gene[t["gene_id"]].append(t)
     pairs, models = build_models(a, by_gene)
+    models += te_transcripts(a)
 
     fasta = a.fasta
     if not os.path.exists(fasta + ".fai"):
@@ -294,7 +339,10 @@ def main():
             mid = f"CHIM{len(rows) + 1:06d}"
             write_gtf(mg, mid, g, chrom, strand, exons, source="tepipe_model",
                       extra=f' te_id "{te}"; model_source "{src}";')
-            put(mid, f"CHIM:{g}:{te}", "chimera", chrom, strand, exons)
+            if g == ".":
+                put(mid, f"TETX:{te}", "te_transcript", chrom, strand, exons)
+            else:
+                put(mid, f"CHIM:{g}:{te}", "chimera", chrom, strand, exons)
             rows.append((mid, g, te, src, len(exons)))
         n_te = 0
         for d in te_loci(a.te_gtf):

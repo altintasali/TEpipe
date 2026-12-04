@@ -76,7 +76,9 @@ rule count_matrix_reference:
         cr_events="results/chimera/chimeric_reads/all_events.tsv.gz",
         **({"sj_events": "results/chimera/splice_junctions/all_events.tsv.gz"}
            if CHIMERA_SPLICE_JUNCTIONS_ENABLED else {}),
-        **({"assembly_gtf": "results/chimera/assembly/stringtie_merge.gtf"}
+        **({"assembly_gtf": "results/chimera/assembly/stringtie_merge.gtf",
+            "assembly_transcripts": "results/chimera/assembly/transcripts.tsv.gz",
+            "assembly_tpm": "results/chimera/assembly/tpm_matrix.tsv.gz"}
            if CHIMERA_ASSEMBLY_ENABLED else {}),
         # The GTFs as configured (possibly .gz, read directly): see GTF_SOURCE
         # in common/refs.smk for why not the decompressed temp() copies.
@@ -96,8 +98,11 @@ rule count_matrix_reference:
         site_exon=COUNT_MATRIX["site_exon"],
         sj=lambda wc, input: f"--sj-events {input.sj_events}" if "sj_events" in input.keys() else "",
         assembly=lambda wc, input: (
-            f"--assembly-gtf {input.assembly_gtf}" if "assembly_gtf" in input.keys() else ""
+            f"--assembly-gtf {input.assembly_gtf} --assembly-transcripts {input.assembly_transcripts} "
+            f"--assembly-tpm {input.assembly_tpm}"
+            if "assembly_gtf" in input.keys() else ""
         ),
+        min_tpm=config["chimera"]["assembly"].get("min_transcript_tpm", 1),
     threads: get_resources("count_matrix_reference")["threads"]
     resources:
         mem_mb=get_scaled_mem_mb("count_matrix_reference"),
@@ -110,7 +115,7 @@ rule count_matrix_reference:
         "python3 {input.script} "
         "--candidates {input.candidates} --cr-events {input.cr_events} {params.sj} {params.assembly} "
         "--gtf {input.gtf} --te-gtf {input.te_gtf} --fasta {input.fasta} "
-        "--min-samples {params.min_samples} --te-exon-max {params.te_exon_max} "
+        "--min-samples {params.min_samples} --min-tpm {params.min_tpm} --te-exon-max {params.te_exon_max} "
         "--site-exon {params.site_exon} --outdir {params.outdir} > {log} 2>&1"
 
 

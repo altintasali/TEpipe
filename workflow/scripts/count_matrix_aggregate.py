@@ -1,20 +1,22 @@
 #!/usr/bin/env python3
-"""One count matrix for genes, gene-TE chimeras and TE loci
+"""One count matrix for genes, gene-TE chimeras, TE-initiated transcripts
+with no gene, and TE loci
 (rules/count_matrix.smk): each sample's salmon NumReads summed per feature of
 count_matrix_reference.py's targets.tsv. Every read is counted once, on a
-gene, a chimera or a TE locus, so the rows can go into one DESeq2/edgeR model
+gene, a chimera, a TE transcript or a TE locus, so the rows can go into one DESeq2/edgeR model
 without a read being counted twice.
 
 Writes:
   --out       feature x sample estimated read counts (rounded to 3 decimals;
               round them for DESeq2/edgeR), every feature of the reference,
-              in the order genes, chimeras, TE loci
+              in the order genes, chimeras (CHIM:<gene_id>:<te_id>), TE
+              transcripts (TETX:<te_id>), TE loci
   --features  one row per matrix row, in the same order:
-              feature, kind (gene | chimera | te), gene_id (chimeras: the
+              feature, kind (gene | chimera | te_transcript | te), gene_id (chimeras: the
               gene; genes: itself), gene_name, te (chimeras: te_id; TE loci:
               the locus), te_subfamily, te_family, te_class, n_targets
               (GENCODE transcripts or chimera models summed), and for chimera
-              rows (TE loci and genes: "."):
+              rows (TE transcripts: te_initiated_intergenic; TE loci and genes: "."):
                 chimera_type   what the row's reads were counted on: the type
                                of its model(s) -- a junction model's direction
                                (te_initiated: TE exon spliced into the gene;
@@ -65,6 +67,12 @@ def annotate(info, a):
     parts = te_name.str.split(":", expand=True).reindex(columns=range(4))
     info["te_subfamily"], info["te_family"], info["te_class"] = parts[1], parts[2], parts[3]
     info["te"] = info.te.str.split(":").str[0]
+    # TE-only transcripts: the TE's names from its locus row
+    tx = info.kind == "te_transcript"
+    if tx.any():
+        loc = info[info.kind == "te"].set_index("te")
+        for c in ("te_subfamily", "te_family", "te_class"):
+            info.loc[tx, c] = info.te[tx].map(loc[c]).values
     info["gene_name"] = "."
     if a.gene_names:
         names = pd.read_csv(a.gene_names, sep="\t", dtype=str).set_index("gene_id").gene_name
@@ -96,7 +104,10 @@ def annotate(info, a):
                 g.type.agg(lambda v: ",".join(sorted({t for x in v for t in x.split(",")} - {"."})) or ".")).values
             info.loc[chim, "model_sources"] = info.feature[chim].map(
                 g.source.agg(lambda v: ",".join(sorted(set(v))))).values
-    info["gene_name"] = info.gene_name.where(info.kind != "te")
+    if tx.any():
+        info.loc[tx, "chimera_type"] = "te_initiated_intergenic"
+        info.loc[tx, "model_sources"] = "assembly_intergenic"
+    info["gene_name"] = info.gene_name.where(info.kind.isin(["gene", "chimera"]))
     cols = ["feature", "kind", "gene_id", "gene_name", "te", "te_subfamily", "te_family", "te_class",
             "n_targets", "chimera_type", "screen_types", "model_sources"] + CAND_COLS
     return info[cols].fillna(".")
@@ -118,11 +129,12 @@ def main():
 
     t2f = pd.read_csv(a.targets, sep="\t", dtype=str)
     feat = t2f.set_index("target_id").feature
-    order = {"gene": 0, "chimera": 1, "te": 2}
+    order = {"gene": 0, "chimera": 1, "te_transcript": 2, "te": 3}
     info = t2f.groupby("feature", sort=False).agg(kind=("kind", "first"), n_targets=("target_id", "size")).reset_index()
     info["gene_id"] = [f.split(":")[1] if k == "chimera" else (f if k == "gene" else ".")
                        for f, k in zip(info.feature, info.kind)]
-    info["te"] = [f.split(":", 2)[2] if k == "chimera" else (f if k == "te" else ".")
+    info["te"] = [f.split(":", 2)[2] if k == "chimera" else (f.split(":", 1)[1] if k == "te_transcript"
+                                                            else (f if k == "te" else "."))
                   for f, k in zip(info.feature, info.kind)]
     info = info.sort_values("kind", key=lambda s: s.map(order), kind="stable")
     info = annotate(info, a)
@@ -142,7 +154,7 @@ def main():
         info.to_csv(fh, sep="\t", index=False)
     tot = m.sum(axis=1).groupby(info.set_index("feature").kind).sum()
     print(f"features: {info.kind.value_counts().to_dict()}")
-    ct = info.chimera_type[info.kind == "chimera"]
+    ct = info.chimera_type[info.kind.isin(["chimera", "te_transcript"])]
     if len(ct):
         print(f"chimera rows by type: {ct.value_counts().to_dict()}")
     print("share of counted reads:", (tot / tot.sum()).round(4).to_dict())
