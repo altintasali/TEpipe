@@ -76,8 +76,11 @@ The sample sheet has `sample`, `fastq_1`, `fastq_2`, `strandedness` and
   by default): `results/count_matrix/counts_matrix.tsv.gz` has a row per gene,
   per novel gene-TE call (`CHIM:<gene_id>:<te_id>`) and per TE copy, and counts
   each read once. Stacking the TElocal and chimera matrices above instead counts
-  a chimera's reads in its gene row too. `features.tsv.gz` says what each row
-  is.
+  a chimera's reads in its gene row too. `features.tsv.gz` annotates each row:
+  gene name, TE subfamily / family / class, and for chimera rows the type the
+  row counts (`te_initiated`, `te_exonized`, `te_terminated`), the types the
+  screens gave the pair, and the candidate's TE position, distance,
+  orientation, mappability, screens and evidence score.
 - **QC report:** `results/qc/multiqc_report.html` with alignment,
   strandedness, sample PCA/clustering, chimera summaries and tool versions.
 

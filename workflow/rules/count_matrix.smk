@@ -257,6 +257,9 @@ rule count_matrix_aggregate:
         # local modules the script imports -- editing them must re-run this
         gz_io=f"{SCRIPTS_DIR}/gz_io.py",
         targets=f"{COUNT_MATRIX_REF}/targets.tsv",
+        models=f"{COUNT_MATRIX_REF}/chimera_models.tsv",
+        candidates="results/chimera/candidates.tsv.gz",
+        gene_names="results/reference/gene_id_to_name.tsv.gz",
         quant=expand("results/count_matrix/salmon/{sample}/quant.sf", sample=SAMPLES),
     output:
         matrix="results/count_matrix/counts_matrix.tsv.gz",
@@ -274,4 +277,6 @@ rule count_matrix_aggregate:
     shell:
         "python3 {input.script} --targets {input.targets} "
         "--quant {input.quant} --samples {params.samples} "
+        "--models {input.models} --candidates {input.candidates} "
+        "--gene-names {input.gene_names} "
         "--out {output.matrix} --features {output.features} > {log} 2>&1"
