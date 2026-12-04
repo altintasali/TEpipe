@@ -71,6 +71,7 @@ rule count_matrix_reference:
         # script leaves stale outputs in place silently.
         script=f"{SCRIPTS_DIR}/count_matrix_reference.py",
         # local modules the script imports -- editing them must re-run this
+        helper=f"{SCRIPTS_DIR}/chimera_exon_context.py",
         gz_io=f"{SCRIPTS_DIR}/gz_io.py",
         candidates="results/chimera/candidates.tsv.gz",
         cr_events="results/chimera/chimeric_reads/all_events.tsv.gz",
@@ -102,7 +103,8 @@ rule count_matrix_reference:
             f"--assembly-tpm {input.assembly_tpm}"
             if "assembly_gtf" in input.keys() else ""
         ),
-        min_tpm=config["chimera"]["assembly"].get("min_transcript_tpm", 1),
+        # the expression floor the assembly merge already used
+        min_tpm=config["chimera"]["assembly"].get("merge_min_expression", 1),
     threads: get_resources("count_matrix_reference")["threads"]
     resources:
         mem_mb=get_scaled_mem_mb("count_matrix_reference"),
@@ -260,6 +262,7 @@ rule count_matrix_aggregate:
         # script leaves stale outputs in place silently.
         script=f"{SCRIPTS_DIR}/count_matrix_aggregate.py",
         # local modules the script imports -- editing them must re-run this
+        helper=f"{SCRIPTS_DIR}/chimera_exon_context.py",
         gz_io=f"{SCRIPTS_DIR}/gz_io.py",
         targets=f"{COUNT_MATRIX_REF}/targets.tsv",
         models=f"{COUNT_MATRIX_REF}/chimera_models.tsv",

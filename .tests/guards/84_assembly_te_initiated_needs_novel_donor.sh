@@ -48,14 +48,14 @@ if ! python3 workflow/scripts/classify_chimera_assembly.py \
 fi
 col() { awk -F'\t' -v id="$1" -v c="$2" 'NR==1{for(i=1;i<=NF;i++) if($i==c) k=i; next} $1==id{print $k}' "$T/out.tsv"; }
 check() {
-  got="$(col "$1" chimera_type)/$(col "$1" te_id)"
+  got="$(col "$1" chimera_type):$(col "$1" chimera_status)/$(col "$1" te_id)"
   [ "$got" = "$2" ] || { echo "ERROR: $1 gave '$got', expected '$2'"; cat "$T/out.tsv"; FAIL=1; }
 }
-check T_TRUNC annotated_exon_extended_into_te/TE_IN
-check T_UP annotated_exon_extended_into_te/TE_U
-check T_INIT te_initiated/TE_I1
-check T_NEAR annotated_exon_extended_into_te/TE_IN
-check T_MTRUNC annotated_exon_extended_into_te/TE_M
-check T_MINIT te_initiated/TE_M2
+check T_TRUNC te_initiated:annotated/TE_IN
+check T_UP te_initiated:annotated/TE_U
+check T_INIT te_initiated:novel/TE_I1
+check T_NEAR te_initiated:annotated/TE_IN
+check T_MTRUNC te_initiated:annotated/TE_M
+check T_MINIT te_initiated:novel/TE_M2
 
 exit $FAIL

@@ -65,7 +65,8 @@ The sample sheet has `sample`, `fastq_1`, `fastq_2`, `strandedness` and
   `results/telocal/` (per TE copy). Each has a `counts_matrix.tsv.gz` ready for
   DESeq2 or edgeR.
 - **Chimera candidates:** `results/chimera/candidates.tsv.gz` lists every
-  gene-TE pair with the evidence from all screens, sorted by `evidence_score`
+  gene-TE chimera, one row per shape (below), with the evidence from all
+  screens, sorted by `evidence_score`
   (junction reads, samples, assembled transcript; see
   `docs/chimera-evidence.md`). `candidates_explorer.html` is the same table,
   searchable and sortable in the browser.
@@ -74,13 +75,13 @@ The sample sheet has `sample`, `fastq_1`, `fastq_2`, `strandedness` and
   column per sample, also ready for differential analysis with DESeq2 or edgeR.
 - **One matrix for genes, chimeras and TE loci** (`count_matrix.enabled`, off
   by default): `results/count_matrix/counts_matrix.tsv.gz` has a row per gene,
-  per novel gene-TE call (`CHIM:<gene_id>:<te_id>`) and per TE copy, and counts
-  each read once. Stacking the TElocal and chimera matrices above instead counts
-  a chimera's reads in its gene row too. `features.tsv.gz` annotates each row:
-  gene name, TE subfamily / family / class, and for chimera rows the type the
-  row counts (`te_initiated`, `te_exonized`, `te_terminated`), the types the
-  screens gave the pair, and the candidate's TE position, distance,
-  orientation, mappability, screens and evidence score.
+  per novel chimera shape (`CHIM:<gene>:<te>:<type>:novel:replaces_exons` or
+  `:keeps_exons`), per TE-initiated transcript with no gene (`TETX:<te_id>`)
+  and per TE copy, and counts each read once. Stacking the TElocal and chimera
+  matrices above instead counts a chimera's reads in its gene row too.
+  `features.tsv.gz` annotates each row: gene name, TE subfamily / family /
+  class, and for chimera rows the classification below plus the candidate's
+  TE position, distance, orientation, mappability, screens and evidence score.
 - **QC report:** `results/qc/multiqc_report.html` with alignment,
   strandedness, sample PCA/clustering, chimera summaries and tool versions.
 
@@ -95,8 +96,18 @@ chimeras: candidates are evidence to sort, filter and check by eye.
 | Assembly (`chimera.assembly`) | StringTie on its own STAR pass | whole transcripts: where the TE sits | transcripts with too few reads |
 | Splice junctions (`chimera.splice_junctions`) | STAR `SJ.out.tab` | exact TE-exon joins; GT...AG gives the strand | the rest of the transcript |
 
-Each pair is labelled **novel** (`te_initiated`, `te_exonized`, `te_terminated`),
-**annotated** (already in the GTF) or **antisense**. How the screens work and
+Every call is classified the same way by all three screens:
+
+| Column | Values | Answers |
+|---|---|---|
+| `chimera_type` | `te_initiated`, `te_exonized`, `te_terminated` (`te_only` for an unspliced assembled transcript in a TE) | what the TE does in the transcript |
+| `chimera_status` | `novel`, `annotated` (already in the GTF), `antisense` | is it new |
+| `replaces_gene_exons` | `yes`, `no` | does the TE take the place of gene exons (skipping the gene's first exons, internal ones or last ones), or is every gene exon kept |
+| `splice_site` | `in_te`, `near_te` | is the splice joining the TE side to the gene inside the TE, or in the same new exon a few hundred bp away |
+
+A chimera's shape is its gene, TE, type, status and `replaces_gene_exons`;
+two shapes of one gene-TE pair are separate rows in the tables and matrices.
+How the screens work and
 how to read their output: [Chimera Detection](https://github.com/altintasali/TEpipe/wiki/Chimera-Detection)
 and [Interpreting Your Results](https://github.com/altintasali/TEpipe/wiki/Interpreting-Your-Results).
 

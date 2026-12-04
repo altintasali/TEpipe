@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Sum results/chimera/assembly/counts_matrix.tsv.gz (transcript_id x sample,
 StringTie-derived raw count ESTIMATES, see quantify_chimera_assembly.py) down
-to one row per (matched_gene_id, te_id, chimera_type) -- the grain DESeq2/
-edgeR should actually test at, not the raw MSTRG transcript_id.
+to one row per chimera shape -- (matched_gene_id, te_id, chimera_type,
+chimera_status, replaces_gene_exons), the key candidates.tsv.gz uses -- the
+grain DESeq2/edgeR should actually test at, not the raw MSTRG transcript_id.
 
 Why this grain and not transcript_id or (gene, te) alone:
 
@@ -16,20 +17,22 @@ Why this grain and not transcript_id or (gene, te) alone:
     DIFFERENT chimera_type (te_initiated vs te_terminated vs te_exonized),
     which are mechanistically distinct regulatory events -- pooling them
     can cancel out or mask a real signal specific to just one mechanism.
-  * (gene_id, te_id, chimera_type) only pools the sample dimension (never
-    collapsed) and only pools isoforms that already share the same
-    structural class -- the legitimate unit.
+  * The shape only pools the sample dimension (never collapsed) and only
+    pools isoforms that already share the same structure -- the legitimate
+    unit.
 
 Rows whose transcripts.tsv.gz candidate has matched_gene_id=="." and/or
-te_id=="." (te_initiated_intergenic has no matched gene; unspliced_te_only
-has no splice evidence) are excluded, same filter idiom chimera_evidence.py
-uses for its own (gene, te) pair aggregation.
+te_id=="." (an intergenic te_initiated transcript has no matched gene;
+te_only has no splice evidence) are excluded, same filter
+chimera_evidence.py applies.
 
 Two outputs share the gene_te_chimera_id row key:
 
   --out-counts (gene_te_chimera_id x sample, DESeq2/edgeR-ready):
-    gene_te_chimera_id   f"{matched_gene_id}:{te_id}:{chimera_type}" -- a
-                         single joined key column (not three separate
+    gene_te_chimera_id   gene:te:chimera_type:chimera_status, plus
+                         :replaces_exons / :keeps_exons
+                         (chimera_exon_context.chimera_id) -- a single
+                         joined key column (not three separate
                          columns) so read.delim(file, row.names=1) in R
                          hands DESeqDataSetFromMatrix a pure numeric matrix
                          with no further munging.
@@ -40,7 +43,8 @@ Two outputs share the gene_te_chimera_id row key:
     user attaches to label result tables/volcano plots, since counts_matrix
     alone carries no gene symbol, TE class/family/subfamily, or locus):
     gene_te_chimera_id, gene_id, gene_symbol, gene_locus, te_id, te_locus,
-    te_subfamily, te_family, te_class, chimera_type, n_transcripts,
+    te_subfamily, te_family, te_class, chimera_type, chimera_status,
+    replaces_gene_exons, n_transcripts,
     assembly_transcript_ids.
     te_subfamily/te_family/te_class come from the curated TE GTF (joined in
     classify_chimera_assembly.py), not from StringTie, so they are
@@ -70,7 +74,10 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from chimera_exon_context import CALL_KINDS, chimera_id
 from gz_io import open_read, open_write
+
+CALL_TYPES = ("te_initiated", "te_exonized", "te_terminated")
 
 
 def load_gene_symbols(path):
@@ -107,8 +114,8 @@ def load_bed_loci(path):
 
 
 def load_transcript_groups(path):
-    """{transcript_id: None or (gene, te, chimera_type, te_subfamily,
-    te_family, te_class)} -- None for rows that are not real gene-TE
+    """{transcript_id: None or (gene, te, chimera_type, chimera_status,
+    replaces_gene_exons, te_subfamily, te_family, te_class)} -- None for rows that are not real gene-TE
     candidates (matched_gene_id or te_id == "."), same exclusion
     chimera_evidence.py applies. Every transcript_id is still a dict key
     (even when its value is None) so the counts-matrix pass below can tell
@@ -126,11 +133,13 @@ def load_transcript_groups(path):
             gene = cols[idx["matched_gene_id"]]
             te = cols[idx["te_id"]]
             ctype = cols[idx["chimera_type"]]
-            if gene in (".", "") or te in (".", "") or ctype in (".", ""):
+            status = cols[idx["chimera_status"]]
+            if (gene in (".", "") or te in (".", "") or ctype not in CALL_TYPES
+                    or status not in CALL_KINDS):
                 groups[tid] = None
             else:
                 groups[tid] = (
-                    gene, te, ctype,
+                    gene, te, ctype, status, cols[idx["replaces_gene_exons"]],
                     cols[idx["te_subfamily"]], cols[idx["te_family"]],
                     cols[idx["te_class"]],
                 )
@@ -138,8 +147,7 @@ def load_transcript_groups(path):
 
 
 def aggregate(counts_path, groups):
-    """{(gene, te, chimera_type): [per-sample summed int]} and
-    {(gene, te, chimera_type): [transcript_id, ...]} (the members summed
+    """{shape: [per-sample summed int]} and {shape: [transcript_id, ...]} (the members summed
     into that group -- doubles as n_transcripts and the annotation table's
     assembly_transcript_ids), plus the sample list (from counts_matrix.tsv.gz's
     own header) and include/exclude counts for the summary line."""
@@ -161,7 +169,7 @@ def aggregate(counts_path, groups):
             if info is None:
                 n_excluded += 1
                 continue
-            key = info[:3]
+            key = info[:5]
             n_included += 1
             values = [int(v) for v in parts[1:]]
             row = sums.setdefault(key, [0] * len(samples))
@@ -197,33 +205,33 @@ def main():
     # transcript (guaranteed identical across the group -- see
     # load_transcript_groups's docstring) rather than threading a third
     # dict through aggregate().
-    te_annot = {key: groups[tids[0]][3:] for key, tids in members.items()}
+    te_annot = {key: groups[tids[0]][5:] for key, tids in members.items()}
 
     os.makedirs(os.path.dirname(os.path.abspath(args.out_counts)), exist_ok=True)
     with open_write(args.out_counts) as fh:
         fh.write("gene_te_chimera_id\t" + "\t".join(samples) + "\n")
-        for gene, te, ctype in sorted(sums):
-            row = sums[(gene, te, ctype)]
-            fh.write(f"{gene}:{te}:{ctype}\t" + "\t".join(str(v) for v in row) + "\n")
+        for key in sorted(sums):
+            fh.write(f"{chimera_id(*key)}\t" + "\t".join(str(v) for v in sums[key]) + "\n")
 
     os.makedirs(os.path.dirname(os.path.abspath(args.out_annotation)), exist_ok=True)
     with open_write(args.out_annotation) as fh:
         fh.write("gene_te_chimera_id\tgene_id\tgene_symbol\tgene_locus\tte_id\t"
                  "te_locus\tte_subfamily\tte_family\tte_class\tchimera_type\t"
+                 "chimera_status\treplaces_gene_exons\t"
                  "n_transcripts\tassembly_transcript_ids\n")
-        for gene, te, ctype in sorted(sums):
-            key = (gene, te, ctype)
+        for key in sorted(sums):
+            gene, te, ctype, status, replaces = key
             tids = sorted(members[key])
             te_subfamily, te_family, te_class = te_annot[key]
             gene_symbol = symbols.get(gene, gene)
             fh.write("\t".join([
-                f"{gene}:{te}:{ctype}", gene, gene_symbol,
+                chimera_id(*key), gene, gene_symbol,
                 gene_loci.get(gene, "."), te, te_loci.get(te, "."),
-                te_subfamily, te_family, te_class, ctype,
+                te_subfamily, te_family, te_class, ctype, status, replaces,
                 str(len(tids)), ",".join(tids),
             ]) + "\n")
 
-    print(f"{len(sums)} (gene,te,chimera_type) groups from {n_included} "
+    print(f"{len(sums)} chimera shapes from {n_included} "
           f"candidate transcripts ({n_excluded} excluded: no matched gene "
           f"and/or TE) -> {args.out_counts}, {args.out_annotation}")
 

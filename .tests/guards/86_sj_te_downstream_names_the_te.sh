@@ -53,7 +53,7 @@ python3 workflow/scripts/chimera_splice_junctions_te_downstream.py --tables "$T/
     --te-bed "$T/te.bed" --bams "$T/S1.bam" --max-distance 2000 --min-reads 5 \
     --min-te-exon-ratio 0.5 --min-gap-depth 1 --out "$T/down.tsv" > "$T/d.log" 2>&1 \
   || { echo "ERROR: chimera_splice_junctions_te_downstream.py failed"; cat "$T/d.log"; exit 1; }
-python3 workflow/scripts/chimera_splice_junctions_counts.py --tables "$T/S1.tsv" --sample-names S1 \
+python3 workflow/scripts/chimera_splice_junctions_counts.py --exons "$T/exons.bed" --tables "$T/S1.tsv" --sample-names S1 \
     --te-downstream "$T/down.tsv" --out-events "$T/events.tsv" --out-te-events "$T/te_events.tsv" \
     --out-counts "$T/counts.tsv" > "$T/c.log" 2>&1 \
   || { echo "ERROR: chimera_splice_junctions_counts.py failed"; cat "$T/c.log"; exit 1; }
@@ -69,7 +69,8 @@ check "$T/S1.tsv" "chr1:1201:2000:+" direction gene_to_other
 check "$T/te_events.tsv" "chr1:1201:2000:+" te_id TE_D
 check "$T/te_events.tsv" "chr1:1201:2000:+" chimera_type te_terminated
 check "$T/te_events.tsv" "chr1:1201:2000:+" direction gene_to_te_downstream
-check "$T/te_events.tsv" "chr1:1201:2000:+" te_downstream_distance_bp 300
+check "$T/te_events.tsv" "chr1:1201:2000:+" splice_site near_te
+check "$T/te_events.tsv" "chr1:1201:2000:+" splice_site_distance_bp 300
 check "$T/counts.tsv" "chr1:1201:2000:+" S1 6
 check "$T/events.tsv" "chr1:10201:11000:+" direction gene_to_other   # coverage gap
 check "$T/events.tsv" "chr1:10201:11000:+" te_id .

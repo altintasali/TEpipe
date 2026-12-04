@@ -44,22 +44,23 @@ printf 'chr1\t10000\t20000\tGENE_P\t.\t+\nchr1\t50000\t60000\tGENE_M\t.\t-\n' > 
   printf 'chr1\t45000\t46000\tTE_MD\t.\t+\tERVK\tLTR\tIAP\n'
 } > "$T/te.bed"
 
-# Merged SJ table: one te_initiated call per pair; GENE_P/TE_PU also has an
-# annotated splice, which Types lists too (an annotated chimera call).
+# Merged SJ table: one novel te_initiated call per pair; GENE_P/TE_PU also
+# has an annotated splice, a row of its own (status annotated).
 python3 - "$T" <<'PY'
 import gzip, sys
 T = sys.argv[1]
 cols = ["event_id", "gene_id", "te_id", "te_subfamily", "te_family", "te_class",
-        "canonical", "chimera_type", "n_samples", "total_reads"]
+        "canonical", "chimera_type", "chimera_status", "replaces_gene_exons",
+        "n_samples", "total_reads"]
 pairs = [("GENE_P", t) for t in ("TE_PU", "TE_PI", "TE_PE", "TE_PD")] + \
         [("GENE_M", t) for t in ("TE_MU", "TE_MI", "TE_ME", "TE_MD")]
 with gzip.open(f"{T}/sj.tsv.gz", "wt") as fh:
     fh.write("\t".join(cols) + "\n")
     for i, (g, t) in enumerate(pairs):
         fh.write("\t".join([f"s{i}", g, t, "sf", "fam", "LTR", "yes",
-                            "te_initiated", "2", "5"]) + "\n")
+                            "te_initiated", "novel", "no", "2", "5"]) + "\n")
     fh.write("\t".join(["s_annot", "GENE_P", "TE_PU", "sf", "fam", "LTR", "yes",
-                        "annotated_splice", "4", "500"]) + "\n")
+                        "te_initiated", "annotated", "no", "4", "500"]) + "\n")
 with gzip.open(f"{T}/cr.tsv.gz", "wt") as fh:
     fh.write("event_id\tgene_id\tte_id\tchimera_type\n")
 PY
@@ -117,20 +118,21 @@ for pair, r in rows(f"{T}/cand_noann.tsv.gz").items():
 
 d = json.load(open(f"{T}/table_mqc.json"))
 headers = d.get("headers", {})
-for h in ("TE position", "TE orientation", "Distance", "Types"):
+for h in ("TE position", "TE orientation", "Distance", "Type", "Status"):
     check(h in headers, f"Candidates table is missing the {h!r} column")
 # the TE-vs-gene block sits right after TE class, before Screens
 place = {h: v.get("placement") for h, v in headers.items()}
 check(place["TE class"] < place["TE position"] < place["TE orientation"]
       < place["Distance"] < place["Screens"],
       f"TE vs gene block must sit between TE class and Screens; placements {place}")
-e = d["data"].get("GENE_P | TE_PU", {})
+e = d["data"].get("GENE_P | TE_PU | initiated", {})
 check(e.get("TE position") == "upstream" and e.get("TE orientation") == "sense"
       and e.get("Distance") == 1000,
       f"table must carry the pair's position/orientation/distance; got {e}")
-check(e.get("Types") == "annotated_splice,te_initiated",
-      f"Types is the union of every chimera call across screens; "
-      f"got {e.get('Types')!r}")
+check(e.get("Type") == "te_initiated" and e.get("Status") == "novel"
+      and "GENE_P | TE_PU | initiated, annotated" in d["data"],
+      f"the novel and the annotated call of one pair are two rows; got "
+      f"{e.get('Type')!r}/{e.get('Status')!r}, rows {list(d['data'])}")
 sys.exit(0 if ok else 1)
 PY
 

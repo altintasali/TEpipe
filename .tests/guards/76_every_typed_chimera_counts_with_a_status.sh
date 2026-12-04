@@ -26,28 +26,29 @@ def write(path, cols, rows):
         fh.write("\t".join(cols) + "\n")
         for r in rows:
             fh.write("\t".join(r) + "\n")
+C = ["chimera_type", "chimera_status", "replaces_gene_exons"]
 write(f"{T}/cr.tsv.gz",
       ["event_id", "gene_id", "te_id", "te_subfamily", "te_family", "te_class",
-       "canonical", "chimera_type", "n_samples", "total_reads"],
-      [["c1", "G_UNTYPED", "TE_U", "L1Md", "L1", "LINE", "no", ".", "1", "3"]])
+       "canonical", *C, "n_samples", "total_reads"],
+      [["c1", "G_UNTYPED", "TE_U", "L1Md", "L1", "LINE", "no", ".", ".", ".", "1", "3"]])
 write(f"{T}/asm.tsv.gz",
       ["transcript_id", "te_id", "te_subfamily", "te_family", "te_class",
-       "matched_gene_id", "strand_match", "chimera_type"],
+       "matched_gene_id", "strand_match", *C],
       [["T1", "TE_P", "MTB", "ERVL-MaLR", "LTR", "G_PROM", "yes",
-        "annotated_promoter_embedded_te"],
+        "te_initiated", "annotated", "no"],
        ["T2", "TE_T", "ID4", "ID", "SINE", "G_TERM", "yes",
-        "annotated_terminal_exon_embedded_te"],
+        "te_terminated", "annotated", "no"],
        ["T3", "TE_A", "B1_Mm", "Alu", "SINE", "G_ANTI", "no",
-        "antisense_to_gene"],
+        "te_initiated", "antisense", "."],
        ["T4", "TE_M", "MT2A", "ERVL", "LTR", "G_MIX", "yes",
-        "annotated_promoter_embedded_te"]])
+        "te_initiated", "annotated", "no"]])
 write(f"{T}/sj.tsv.gz",
       ["event_id", "gene_id", "te_id", "te_subfamily", "te_family", "te_class",
-       "canonical", "chimera_type", "n_samples", "total_reads"],
+       "canonical", *C, "n_samples", "total_reads"],
       [["s1", "G_SPLICE", "TE_S", "L2", "L2", "LINE", "yes",
-        "annotated_splice", "3", "40"],
+        "te_initiated", "annotated", "no", "3", "40"],
        ["s2", "G_MIX", "TE_M", "MT2A", "ERVL", "LTR", "yes",
-        "te_initiated", "2", "6"]])
+        "te_initiated", "novel", "no", "2", "6"]])
 PY
 
 if ! python3 workflow/scripts/chimera_evidence.py --junction "$T/cr.tsv.gz" \
@@ -72,20 +73,21 @@ def check(cond, msg):
 with gzip.open(f"{T}/cand.tsv.gz", "rt") as fh:
     rdr = csv.DictReader(fh, delimiter="\t")
     cols = rdr.fieldnames
-    cand = {(r["gene_id"], r["te_id"]): r for r in rdr}
-check("chimera_status" in cols
-      and cols.index("chimera_status") == cols.index("n_screens") + 1,
-      f"chimera_status must follow n_screens in candidates.tsv.gz; got {cols}")
+    cand = {(r["gene_id"], r["te_id"], r["chimera_status"]): r for r in rdr}
+check(cols[1:5] == ["te_id", "chimera_type", "chimera_status", "replaces_gene_exons"],
+      f"the shape columns must follow te_id in candidates.tsv.gz; got {cols}")
 
 want = {
     ("G_PROM", "TE_P"): ("1", "assembly", "annotated"),
     ("G_TERM", "TE_T"): ("1", "assembly", "annotated"),
     ("G_SPLICE", "TE_S"): ("1", "sj", "annotated"),
     ("G_ANTI", "TE_A"): ("1", "assembly", "antisense"),
-    ("G_MIX", "TE_M"): ("2", "sj+assembly", "novel+annotated"),
+    # a novel and an annotated call of one pair: two rows
+    ("G_MIX", "TE_M", "novel"): ("1", "sj", "novel"),
+    ("G_MIX", "TE_M", "annotated"): ("1", "assembly", "annotated"),
 }
 for pair, (n, found, status) in want.items():
-    r = cand.get(pair)
+    r = cand.get(pair if len(pair) == 3 else (*pair, status))
     check(r is not None, f"{pair} has a typed chimera call and must be a candidate")
     if r is None:
         continue
@@ -95,7 +97,7 @@ for pair, (n, found, status) in want.items():
           and got[2] == status,
           f"{pair}: want n_screens={n}, found_by={found}, chimera_status={status}; "
           f"got {got}")
-check(("G_UNTYPED", "TE_U") not in cand,
+check(not any(k[:2] == ("G_UNTYPED", "TE_U") for k in cand),
       "an untyped chimeric-read event is not a chimera call and must not make a candidate")
 log = open(f"{T}/ev.log").read()
 check("1 gene-TE pair(s) left out" in log,
@@ -104,16 +106,13 @@ check("1 gene-TE pair(s) left out" in log,
 d = json.load(open(f"{T}/table_mqc.json"))
 headers = d.get("headers", {})
 check("Status" in headers, f"Candidates table is missing the 'Status' column; got {list(headers)}")
-if "Status" in headers and "Types" in headers:
-    check(headers["Types"].get("placement") < headers["Status"].get("placement"),
-          "Status must sit right after Types")
+if "Status" in headers and "Type" in headers:
+    check(headers["Type"].get("placement") < headers["Status"].get("placement"),
+          "Status must sit right after Type")
 rows = {k: v for k, v in d.get("data", {}).items()}
-# the table shows the top-Screens group: only the 2-screen pair here
-mix = rows.get("G_MIX | TE_M", {})
-check(mix.get("Status") == "novel+annotated",
-      f"table Status for G_MIX | TE_M must be 'novel+annotated'; got {mix.get('Status')!r}")
-check(mix.get("Types") == "annotated_promoter_embedded_te,te_initiated",
-      f"Types lists every chimera call; got {mix.get('Types')!r}")
+check(rows.get("G_MIX | TE_M | initiated", {}).get("Status") == "novel"
+      and rows.get("G_MIX | TE_M | initiated, annotated", {}).get("Status") == "annotated",
+      f"table: one row per status for G_MIX | TE_M; got {list(rows)}")
 sys.exit(0 if ok else 1)
 PY
 

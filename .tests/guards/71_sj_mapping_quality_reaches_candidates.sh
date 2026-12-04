@@ -18,14 +18,14 @@ set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 guard_init
 
-hdr="event_id\tsample\tchrom\tintron_start\tintron_end\tstrand\tmotif\tcanonical\tannotated\tunique_reads\tmulti_reads\toverhang\tdonor_hits\tacceptor_hits\tdirection\tdirection_ambiguous\tgene_id\tgene_strand\tte_id\tte_subfamily\tte_family\tte_class\tchimera_type\tte_initiated_detail\tantisense_flag\tlibrary_strand\ttranscript_strand\tgene_strand_match\tgtf_annotated_intron"
+hdr="event_id\tsample\tchrom\tintron_start\tintron_end\tstrand\tmotif\tcanonical\tannotated\tunique_reads\tmulti_reads\toverhang\tdonor_hits\tacceptor_hits\tdirection\tdirection_ambiguous\tgene_id\tgene_strand\tte_id\tte_subfamily\tte_family\tte_class\tchimera_type\tchimera_status\treplaces_gene_exons\tsplice_site\tsplice_site_distance_bp\tantisense_flag\tlibrary_strand\ttranscript_strand\tgene_strand_match\tgtf_annotated_intron"
 row() {  # sample unique multi overhang
-  printf "chr1:701:1000:+\t%s\tchr1\t701\t1000\t+\t1\tyes\t0\t%s\t%s\t%s\t.\t.\tte_to_gene\tno\tG1\t+\tTE1\tsf\tfam\tLTR\tte_initiated\tupstream\t.\tno\t+\tyes\tno\n" "$1" "$2" "$3" "$4"
+  printf "chr1:701:1000:+\t%s\tchr1\t701\t1000\t+\t1\tyes\t0\t%s\t%s\t%s\t.\t.\tte_to_gene\tno\tG1\t+\tTE1\tsf\tfam\tLTR\tte_initiated\tnovel\tno\tin_te\t0\t.\tno\t+\tyes\tno\n" "$1" "$2" "$3" "$4"
 }
 { printf "%b\n" "$hdr"; row S1 3 1 20; } | gzip -c > "$T/S1.tsv.gz"
 { printf "%b\n" "$hdr"; row S2 5 3 35; } | gzip -c > "$T/S2.tsv.gz"
 
-if ! python3 workflow/scripts/chimera_splice_junctions_counts.py \
+if ! python3 workflow/scripts/chimera_splice_junctions_counts.py --exons /dev/null \
       --tables "$T/S1.tsv.gz" "$T/S2.tsv.gz" --sample-names S1 S2 \
       --out-events "$T/all.tsv.gz" --out-te-events "$T/te.tsv.gz" > "$T/counts.log" 2>&1; then
   echo "ERROR: chimera_splice_junctions_counts.py failed"; cat "$T/counts.log"; exit 1
@@ -48,8 +48,8 @@ with gzip.open(f"{T}/sj_merged.tsv.gz", "wt") as fh:
     for r in rows + [extra]:
         fh.write("\t".join(r[c] for c in cols) + "\n")
 with gzip.open(f"{T}/cr.tsv.gz", "wt") as fh:
-    fh.write("event_id\tgene_id\tte_id\tchimera_type\tn_samples\ttotal_reads\n")
-    fh.write("c1\tG2\tTE2\tte_initiated\t1\t2\n")
+    fh.write("event_id\tgene_id\tte_id\tchimera_type\tchimera_status\treplaces_gene_exons\tn_samples\ttotal_reads\n")
+    fh.write("c1\tG2\tTE2\tte_initiated\tnovel\tno\t1\t2\n")
 PY
 
 if ! python3 workflow/scripts/chimera_evidence.py --junction "$T/cr.tsv.gz" \
@@ -92,10 +92,10 @@ check(g2.get("sj_unique_fraction") == "." and g2.get("sj_max_overhang") == ".",
       f"no SJ call -> both '.'; got {g2.get('sj_unique_fraction')!r}/{g2.get('sj_max_overhang')!r}")
 
 d = json.load(open(f"{T}/table.json"))
-e = d["data"].get("G1 | TE1", {})
+e = d["data"].get("G1 | TE1 | initiated", {})
 check(e.get("SJ unique fraction") == 0.667 and e.get("SJ max overhang") == 35,
       f"Candidates table must show both in its SJ block; got {e}")
-e2 = d["data"].get("G2 | TE2", {})
+e2 = d["data"].get("G2 | TE2 | initiated", {})
 check("SJ unique fraction" not in e2 and "SJ max overhang" not in e2,
       f"no SJ call -> blank cells, not 0; got {e2}")
 sys.exit(0 if ok else 1)

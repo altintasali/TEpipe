@@ -22,12 +22,12 @@ fi
 
 # te-gene-junctions.tsv.gz shape (only the columns the script reads)
 {
-  printf 'event_id\tgene_id\tte_id\tte_subfamily\tte_family\tte_class\tchimera_type\n'
-  printf 'j1\tGENE1\tTE_A\tMTB\tERVL-MaLR\tLTR\tte_initiated\n'
-  printf 'j2\tGENE1\tTE_A\tMTB\tERVL-MaLR\tLTR\tte_initiated\n'
-  printf 'j3\tGENE1\tTE_A\tMTB\tERVL-MaLR\tLTR\tannotated_splice\n'
-  printf 'j4\t.\tTE_B\tL1Md\tL1\tLINE\tte_initiated\n'
-  printf 'j5\tGENE2\tTE_C\tB1\tAlu\tSINE\t.\n'
+  printf 'event_id\tgene_id\tte_id\tte_subfamily\tte_family\tte_class\tchimera_type\tchimera_status\treplaces_gene_exons\n'
+  printf 'j1\tGENE1\tTE_A\tMTB\tERVL-MaLR\tLTR\tte_initiated\tnovel\tno\n'
+  printf 'j2\tGENE1\tTE_A\tMTB\tERVL-MaLR\tLTR\tte_initiated\tnovel\tno\n'
+  printf 'j3\tGENE1\tTE_A\tMTB\tERVL-MaLR\tLTR\tte_initiated\tannotated\tno\n'
+  printf 'j4\t.\tTE_B\tL1Md\tL1\tLINE\tte_initiated\tnovel\tno\n'
+  printf 'j5\tGENE2\tTE_C\tB1\tAlu\tSINE\t.\t.\t.\n'
 } | gzip -c > "$T/junctions.tsv.gz"
 {
   printf 'event_id\tS1\tS2\n'
@@ -60,19 +60,19 @@ def rows(p):
         return list(csv.DictReader(fh, delimiter="\t"))
 
 m = {r["gene_te_chimera_id"]: r for r in rows(f"{T}/m.tsv.gz")}
-check(set(m) == {"GENE1:TE_A:te_initiated", "GENE1:TE_A:annotated_splice"},
+check(set(m) == {"GENE1:TE_A:te_initiated:novel:keeps_exons", "GENE1:TE_A:te_initiated:annotated:keeps_exons"},
       f"one row per typed (gene, TE, type), gene-less / untyped junctions "
       f"dropped; got {sorted(m)}")
-ti = m.get("GENE1:TE_A:te_initiated", {})
+ti = m.get("GENE1:TE_A:te_initiated:novel:keeps_exons", {})
 check((ti.get("S1"), ti.get("S2")) == ("7", "6"),
       f"junctions of one (gene, TE, type) are summed per sample (want 7/6); got {ti}")
-an = m.get("GENE1:TE_A:annotated_splice", {})
+an = m.get("GENE1:TE_A:te_initiated:annotated:keeps_exons", {})
 check((an.get("S1"), an.get("S2")) == ("100", "50"),
-      f"a second type of the same pair stays its own row; got {an}")
+      f"a second shape (here the annotated junction) of the same pair stays its own row; got {an}")
 
 a = {r["gene_te_chimera_id"]: r for r in rows(f"{T}/a.tsv.gz")}
 check(set(a) == set(m), f"annotation keys must match counts keys; got {sorted(a)}")
-r = a.get("GENE1:TE_A:te_initiated", {})
+r = a.get("GENE1:TE_A:te_initiated:novel:keeps_exons", {})
 check(r.get("gene_symbol") == "Spin1" and r.get("gene_locus") == "chr13:101-900"
       and r.get("te_locus") == "chr13:201-300" and r.get("te_class") == "LTR"
       and r.get("n_junctions") == "2" and r.get("sj_event_ids") == "j1,j2",

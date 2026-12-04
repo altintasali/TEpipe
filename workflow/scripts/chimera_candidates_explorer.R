@@ -172,28 +172,10 @@ col_or_dot <- function(name) {
     else rep(".", nrow(candidates))
 }
 
-# Types: the union of the chimera CALLS any screen made for the pair --
-# same derivation as chimera_candidates_table_mqc.py's own Types column
-# (CHIMERA_CALL_TYPES in chimera_exon_context.py).
-chimera_calls <- c("te_initiated", "te_terminated", "te_exonized",
-                   "annotated_promoter_embedded_te",
-                   "annotated_terminal_exon_embedded_te",
-                   "annotated_internal_exon_embedded_te",
-                   "annotated_exon_extended_into_te", "annotated_splice",
-                   "antisense_to_gene")
-types <- vapply(seq_len(nrow(candidates)), function(i) {
-    all_types <- unlist(strsplit(c(candidates$cr_chimera_types[i],
-                                   candidates$sj_chimera_types[i],
-                                   candidates$assembly_chimera_types[i]),
-                                 ",", fixed = TRUE))
-    calls <- sort(unique(all_types[all_types %in% chimera_calls]))
-    if (length(calls)) paste(calls, collapse = ",") else "."
-}, character(1))
-
 # Columns are grouped by block, in the same order and vocabulary as
 # chimera_candidates_table_mqc.py: Pair, Overview, CR, SJ, Assembly,
 # Support -- with this table's own explorer-only extras (loci, event
-# counts, per-screen TE type, transcript IDs, flag strings) folded into
+# counts, transcript IDs, flag strings) folded into
 # whichever block they belong to.
 # evidence_score from candidates.tsv.gz; computed for a table written before
 # the column existed (same formula as chimera_evidence.py)
@@ -223,8 +205,10 @@ df <- data.frame(
     "Score" = score,
     "Screens" = int_or_na(candidates$n_screens),
     "Found by" = factor(candidates$found_by),
-    "Types" = factor(types),
+    "Type" = factor(col_or_dot("chimera_type")),
     "Status" = factor(col_or_dot("chimera_status")),
+    "Replaces exons" = factor(col_or_dot("replaces_gene_exons")),
+    "Splice site" = factor(col_or_dot("splice_site")),
     "Screen evidence flags" = candidates$screen_evidence,
     "Screen evidence count" = int_or_na(candidates$n_screen_evidence),
     "Corroboration flags" = candidates$corroboration,
@@ -234,7 +218,6 @@ df <- data.frame(
     "CR samples" = int_or_na(candidates$cr_max_samples),
     "CR reads" = int_or_na(candidates$cr_reads),
     "CR events" = int_or_na(candidates$cr_events),
-    "CR TE type" = candidates$cr_chimera_types,
     "SJ motif" = factor(candidates$sj_canonical),
     "SJ unique fraction" = suppressWarnings(as.numeric(
         replace(col_or_dot("sj_unique_fraction"),
@@ -243,12 +226,10 @@ df <- data.frame(
     "SJ samples" = int_or_na(candidates$sj_max_samples),
     "SJ reads" = int_or_na(candidates$sj_reads),
     "SJ events" = int_or_na(candidates$sj_events),
-    "SJ TE type" = candidates$sj_chimera_types,
     "Assembly strand" = factor(candidates$assembly_strand_match),
     "Assembly transcripts" = int_or_na(candidates$assembly_transcripts),
     "Assembly last-exon TE distance" = int_or_na(col_or_dot("assembly_te_acceptor_distance_bp")),
     "Assembly reads" = assembly_cohort_total,
-    "Assembly TE type" = candidates$assembly_chimera_types,
     "Assembly transcript IDs" = candidates$assembly_transcript_ids,
     "Replicated" = replicated,
     "TElocal active" = factor(candidates$telocal_active),
@@ -303,13 +284,23 @@ descriptions <- c(
           "screens deserves has not been established -- see the report's",
           "guide. The CR / SJ / Assembly column-block headers below match",
           "these same three tokens."),
-    paste("Chimera types any screen called for this pair, comma-joined.",
-          "The per-screen types are in the TE type columns."),
-    paste("Which kinds of chimera support this pair, \"+\"-joined: novel",
-          "(a new TE-initiated / terminated / exonized transcript),",
-          "annotated (a TE-driven transcript the reference annotation",
-          "already has) and antisense (the TE joined to the gene's exon on",
-          "the opposite strand). See the report's guide."),
+    paste("What the TE does in the transcript: te_initiated (the",
+          "transcript starts in the TE), te_exonized (an internal exon) or",
+          "te_terminated (the transcript ends in it). One row per shape:",
+          "two shapes of one gene-TE pair are separate rows."),
+    paste("novel (a new TE-containing transcript), annotated (the",
+          "reference annotation already has it) or antisense (the TE",
+          "joined to the gene's exon on the opposite strand). See the",
+          "report's guide."),
+    paste("yes: the TE takes the place of gene exons (a TE promoter that",
+          "skips the gene's first exon(s), a TE exon standing in for",
+          "internal ones, or a TE that ends the transcript before the",
+          "gene's last exon(s)); no: every gene exon on that side is kept.",
+          "\".\" for antisense."),
+    paste("Where the splice joining the TE side to the gene lies: in_te,",
+          "or near_te (in the same new exon, a few hundred bp from the TE;",
+          "the SJ screen's near-TE route). \".\" when only the assembly",
+          "screen found the row."),
     paste("Screen-bound quality signals this pair carries -- see Screen",
           "evidence count. Each one can only be set if its own screen",
           "found the pair. Hidden by default: every flag here is now its",
@@ -342,13 +333,6 @@ descriptions <- c(
           "per-sample figure. The metric most inflated by artifacts --",
           "shown last in this block on purpose."),
     "Distinct chimeric junction events backing this pair (STAR, chimeric-reads screen).",
-    paste("TE-chimera class(es) seen across this pair's junction events",
-          "(STAR, chimeric-reads screen): te_initiated, te_terminated,",
-          "te_exonized, or antisense_to_gene when a stranded library shows",
-          "the transcript on the gene's opposite strand",
-          "(see classify_chimera_chimeric_reads.py); \".\"",
-          "when not classifiable (e.g. trans events on different",
-          "chromosomes)."),
     paste("A recognised splice motif on at least one SJ.out.tab junction",
           "(chimera.splice_junctions screen) -- kept separate from CR",
           "motif above: a structurally independent measurement (STAR's",
@@ -370,13 +354,6 @@ descriptions <- c(
           "every sample that saw any of them -- a real cohort total, same",
           "caveat as CR reads above."),
     "Distinct SJ.out.tab junction events backing this pair (chimera.splice_junctions screen).",
-    paste("TE-chimera class(es) seen across this pair's SJ.out.tab junction",
-          "events (chimera.splice_junctions screen): te_initiated,",
-          "te_terminated, te_exonized, antisense_to_gene when the",
-          "junction runs on the gene's opposite strand, or annotated_splice",
-          "when it is an annotated GTF intron (see",
-          "classify_chimera_splice_junctions.py); \".\" when not",
-          "classifiable or that screen is disabled."),
     "The assembled transcript's strand agrees with the gene's (StringTie, assembly screen).",
     "Number of StringTie-assembled transcripts classified as this gene-TE chimera (StringTie, assembly screen).",
     paste("For a TE in an assembled transcript's last exon: how far (bp) it",
@@ -388,19 +365,6 @@ descriptions <- c(
           "across every sample -- a real cohort total, same caveat as CR",
           "reads / SJ reads above",
           "(results/chimera/assembly/counts_matrix.tsv.gz; StringTie)."),
-    paste("TE-chimera class(es) seen across this pair's assembled",
-          "transcripts (StringTie, assembly screen): te_initiated,",
-          "te_terminated, te_exonized, antisense_to_gene when the",
-          "transcript runs on the gene's opposite strand, or",
-          "annotated_terminal_exon_embedded_te when its TE-bearing last exon",
-          "is an annotated last exon, annotated_internal_exon_embedded_te",
-          "when the TE part of an internal exon is annotated exon sequence,",
-          "annotated_exon_extended_into_te when the TE-bearing last exon is",
-          "entered at an annotated splice acceptor, or the TE first exon",
-          "leaves at an annotated donor (only the 3' or 5' end is new)",
-          "(see classify_chimera_assembly.py);",
-          "\".\" when not classifiable (e.g. trans events on different",
-          "chromosomes)."),
     "StringTie transcript_id(s) backing this pair.",
     paste("Seen in more than one sample by either the CR or SJ screen (the",
           "greater of CR samples / SJ samples is above 1). Corroboration,",
@@ -420,10 +384,9 @@ te_col <- which(colnames(df) == "TE insertion") - 1L
 # Hidden by default (still present, searchable, exportable) -- reduces
 # initial layout/render cost at high row/column counts without dropping any
 # data. Computed from column NAME, not a hardcoded position, so this can't
-# silently drift if a column is added/reordered above. "CR TE type" /
-# "SJ TE type" / "Assembly TE type" (te_initiated/te_terminated/te_exonized)
-# stay visible -- these are the TE-chimera classes readers come here looking
-# for, unlike gene_id (redundant with "Gene" next to it) and the four
+# silently drift if a column is added/reordered above. Type / Status /
+# Replaces exons stay visible -- the classification readers come here
+# looking for, unlike gene_id (redundant with "Gene" next to it) and the four
 # Screen evidence/Corroboration flag/count columns (redundant with the CR
 # motif / SJ motif / Assembly strand / Replicated / TElocal reads columns
 # now shown individually -- same reason chimera_candidates_table_mqc.py

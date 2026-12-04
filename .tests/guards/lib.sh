@@ -51,16 +51,17 @@ fixture_gz_refs() {
 # earn nothing (depth is the metric artifacts inflate most).
 fixture_evidence() {
   mkdir -p "$T/ev"
-  { printf 'event_id\tgene_id\tte_id\tte_subfamily\tte_family\tte_class\tcanonical\tchimera_type\ttelocal_active\tn_samples\ttotal_reads\n'
-    printf 'j1\tGapdh\tL1PA2_dup1\tL1PA2\tL1\tLINE\tyes\tte_terminated\tyes\t6\t50\n'
-    printf 'j2\tGapdh\tL1PA2_dup1\tL1PA2\tL1\tLINE\tno\tte_exonized\t.\t2\t10\n'
-    printf 'j3\tActb\tAluY_dup9\tAluY\tAlu\tSINE\tno\tte_initiated\tyes\t3\t80\n'
-    printf 'j4\tMyc\tL1MdA_dup4\tL1MdA\tL1\tLINE\tyes\tte_initiated\tno\t1\t5\n'
-    printf 'j5\tTp53\tMIR_dup2\tMIR\tMIR\tSINE\tno\tte_initiated\tno\t1\t999\n'
+  # one chimera shape per pair: every event is novel and keeps the gene exons
+  { printf 'event_id\tgene_id\tte_id\tte_subfamily\tte_family\tte_class\tcanonical\tchimera_type\ttelocal_active\tn_samples\ttotal_reads\tchimera_status\treplaces_gene_exons\n'
+    printf 'j1\tGapdh\tL1PA2_dup1\tL1PA2\tL1\tLINE\tyes\tte_terminated\tyes\t6\t50\tnovel\tno\n'
+    printf 'j2\tGapdh\tL1PA2_dup1\tL1PA2\tL1\tLINE\tno\tte_terminated\t.\t2\t10\tnovel\tno\n'
+    printf 'j3\tActb\tAluY_dup9\tAluY\tAlu\tSINE\tno\tte_initiated\tyes\t3\t80\tnovel\tno\n'
+    printf 'j4\tMyc\tL1MdA_dup4\tL1MdA\tL1\tLINE\tyes\tte_initiated\tno\t1\t5\tnovel\tno\n'
+    printf 'j5\tTp53\tMIR_dup2\tMIR\tMIR\tSINE\tno\tte_initiated\tno\t1\t999\tnovel\tno\n'
   } | gzip -c > "$T/ev/j.tsv.gz"
-  { printf 'transcript_id\tte_id\tte_subfamily\tte_family\tte_class\tmatched_gene_id\tstrand_match\tchimera_type\n'
-    printf 'MSTRG.1.1\tL1PA2_dup1\tL1PA2\tL1\tLINE\tGapdh\tyes\tte_terminated\n'
-    printf 'MSTRG.9.2\tSVA_dup3\tSVA\tSVA\tRetroposon\tSox2\tyes\tte_exonized\n'
+  { printf 'transcript_id\tte_id\tte_subfamily\tte_family\tte_class\tmatched_gene_id\tstrand_match\tchimera_type\tchimera_status\treplaces_gene_exons\n'
+    printf 'MSTRG.1.1\tL1PA2_dup1\tL1PA2\tL1\tLINE\tGapdh\tyes\tte_terminated\tnovel\tno\n'
+    printf 'MSTRG.9.2\tSVA_dup3\tSVA\tSVA\tRetroposon\tSox2\tyes\tte_exonized\tnovel\tno\n'
   } | gzip -c > "$T/ev/a.tsv.gz"
   python3 workflow/scripts/chimera_evidence.py \
     --junction "$T/ev/j.tsv.gz" --assembly "$T/ev/a.tsv.gz" \

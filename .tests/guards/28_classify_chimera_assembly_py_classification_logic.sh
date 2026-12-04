@@ -58,11 +58,12 @@ if ! python3 workflow/scripts/classify_chimera_assembly.py \
       --breakpoint-tolerance 0 --out "$T/candidates.tsv" > "$T/classify.log" 2>&1; then
   echo "ERROR: classify_chimera_assembly.py failed"; cat "$T/classify.log"; FAIL=1
 else
-  declare -A want=( [T1]=te_initiated [T2]=te_terminated [T3]=te_exonized [T4]=unspliced_te_only
-                     [T6]=te_initiated [T7]=annotated_promoter_embedded_te )
+  # chimera_type:chimera_status (an annotated promoter is te_initiated, annotated)
+  declare -A want=( [T1]=te_initiated:novel [T2]=te_terminated:novel [T3]=te_exonized:novel
+                     [T4]=te_only:. [T6]=te_initiated:novel [T7]=te_initiated:annotated )
   for tid in "${!want[@]}"; do
     # chimera_type looked up by name: columns may be appended after it
-    got=$(awk -F'\t' -v id="$tid" 'NR==1{for(i=1;i<=NF;i++) if($i=="chimera_type") c=i; next} $1==id{print $c}' "$T/candidates.tsv")
+    got=$(awk -F'\t' -v id="$tid" 'NR==1{for(i=1;i<=NF;i++){if($i=="chimera_type") c=i; if($i=="chimera_status") st=i}; next} $1==id{print $c":"$st}' "$T/candidates.tsv")
     if [ "$got" != "${want[$tid]}" ]; then
       echo "ERROR: $tid classified as '$got', expected '${want[$tid]}'"
       cat "$T/candidates.tsv"; FAIL=1

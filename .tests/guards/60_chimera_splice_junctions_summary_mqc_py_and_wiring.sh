@@ -16,21 +16,21 @@ guard_init
 
 # --- part 1: script-level output ---------------------------------------
 mkdir -p "$T/sjs/per_sample"
-cohort_header="event_id\tchrom\tintron_start\tintron_end\tstrand\tmotif\tcanonical\tannotated\tmulti_reads\toverhang\tdonor_hits\tacceptor_hits\tdirection\tdirection_ambiguous\tgene_id\tgene_strand\tte_id\tte_subfamily\tte_family\tte_class\tchimera_type\tte_initiated_detail\tantisense_flag\tlibrary_strand\ttranscript_strand\tgene_strand_match\tn_samples\ttotal_reads"
+cohort_header="event_id\tchrom\tintron_start\tintron_end\tstrand\tmotif\tcanonical\tannotated\tmulti_reads\toverhang\tdonor_hits\tacceptor_hits\tdirection\tdirection_ambiguous\tgene_id\tgene_strand\tte_id\tte_subfamily\tte_family\tte_class\tchimera_type\tchimera_status\treplaces_gene_exons\tantisense_flag\tlibrary_strand\ttranscript_strand\tgene_strand_match\tn_samples\ttotal_reads"
 printf "$cohort_header\n" > "$T/sjs/cohort.tsv"
 # E1: te_to_gene, te_initiated/upstream. E2: te_to_gene, te_initiated/internal
 # (the exact classification-fix shape). E3: gene_to_te, te_exonized.
-printf "E1\tchr1\t1\t2\t+\t1\tyes\t1\t0\t20\t.\t.\tte_to_gene\tno\tG1\t+\tT1\t.\t.\t.\tte_initiated\tupstream\t.\tNA\tNA\tNA\t2\t10\n" >> "$T/sjs/cohort.tsv"
-printf "E2\tchr1\t3\t4\t+\t1\tyes\t1\t0\t20\t.\t.\tte_to_gene\tno\tG2\t+\tT2\t.\t.\t.\tte_initiated\tinternal\t.\tNA\tNA\tNA\t1\t5\n" >> "$T/sjs/cohort.tsv"
-printf "E3\tchr1\t5\t6\t+\t1\tyes\t1\t0\t20\t.\t.\tgene_to_te\tno\tG3\t+\tT3\t.\t.\t.\tte_exonized\t.\t.\tNA\tNA\tNA\t1\t3\n" >> "$T/sjs/cohort.tsv"
+printf "E1\tchr1\t1\t2\t+\t1\tyes\t1\t0\t20\t.\t.\tte_to_gene\tno\tG1\t+\tT1\t.\t.\t.\tte_initiated\tnovel\tno\t.\tNA\tNA\tNA\t2\t10\n" >> "$T/sjs/cohort.tsv"
+printf "E2\tchr1\t3\t4\t+\t1\tyes\t1\t0\t20\t.\t.\tte_to_gene\tno\tG2\t+\tT2\t.\t.\t.\tte_initiated\tnovel\tyes\t.\tNA\tNA\tNA\t1\t5\n" >> "$T/sjs/cohort.tsv"
+printf "E3\tchr1\t5\t6\t+\t1\tyes\t1\t0\t20\t.\t.\tgene_to_te\tno\tG3\t+\tT3\t.\t.\t.\tte_exonized\tnovel\tno\t.\tNA\tNA\tNA\t1\t3\n" >> "$T/sjs/cohort.tsv"
 
-per_header="event_id\tsample\tchrom\tintron_start\tintron_end\tstrand\tmotif\tcanonical\tannotated\tunique_reads\tmulti_reads\toverhang\tdonor_hits\tacceptor_hits\tdirection\tdirection_ambiguous\tgene_id\tgene_strand\tte_id\tte_subfamily\tte_family\tte_class\tchimera_type\tte_initiated_detail\tantisense_flag\tlibrary_strand\ttranscript_strand\tgene_strand_match"
+per_header="event_id\tsample\tchrom\tintron_start\tintron_end\tstrand\tmotif\tcanonical\tannotated\tunique_reads\tmulti_reads\toverhang\tdonor_hits\tacceptor_hits\tdirection\tdirection_ambiguous\tgene_id\tgene_strand\tte_id\tte_subfamily\tte_family\tte_class\tchimera_type\tchimera_status\treplaces_gene_exons\tantisense_flag\tlibrary_strand\ttranscript_strand\tgene_strand_match"
 printf "$per_header\n" > "$T/sjs/per_sample/S1_junctions_te-gene-junctions.tsv"
-printf "E1\tS1\tchr1\t1\t2\t+\t1\tyes\t1\t7\t0\t20\t.\t.\tte_to_gene\tno\tG1\t+\tT1\t.\t.\t.\tte_initiated\tupstream\t.\tNA\tNA\tNA\n" >> "$T/sjs/per_sample/S1_junctions_te-gene-junctions.tsv"
+printf "E1\tS1\tchr1\t1\t2\t+\t1\tyes\t1\t7\t0\t20\t.\t.\tte_to_gene\tno\tG1\t+\tT1\t.\t.\t.\tte_initiated\tnovel\tno\t.\tNA\tNA\tNA\n" >> "$T/sjs/per_sample/S1_junctions_te-gene-junctions.tsv"
 printf "$per_header\n" > "$T/sjs/per_sample/S2_junctions_te-gene-junctions.tsv"
-printf "E1\tS2\tchr1\t1\t2\t+\t1\tyes\t1\t3\t0\t20\t.\t.\tte_to_gene\tno\tG1\t+\tT1\t.\t.\t.\tte_initiated\tupstream\t.\tNA\tNA\tNA\n" >> "$T/sjs/per_sample/S2_junctions_te-gene-junctions.tsv"
-printf "E2\tS2\tchr1\t3\t4\t+\t1\tyes\t1\t5\t0\t20\t.\t.\tte_to_gene\tno\tG2\t+\tT2\t.\t.\t.\tte_initiated\tinternal\t.\tNA\tNA\tNA\n" >> "$T/sjs/per_sample/S2_junctions_te-gene-junctions.tsv"
-printf "E3\tS2\tchr1\t5\t6\t+\t1\tyes\t1\t3\t0\t20\t.\t.\tgene_to_te\tno\tG3\t+\tT3\t.\t.\t.\tte_exonized\t.\t.\tNA\tNA\tNA\n" >> "$T/sjs/per_sample/S2_junctions_te-gene-junctions.tsv"
+printf "E1\tS2\tchr1\t1\t2\t+\t1\tyes\t1\t3\t0\t20\t.\t.\tte_to_gene\tno\tG1\t+\tT1\t.\t.\t.\tte_initiated\tnovel\tno\t.\tNA\tNA\tNA\n" >> "$T/sjs/per_sample/S2_junctions_te-gene-junctions.tsv"
+printf "E2\tS2\tchr1\t3\t4\t+\t1\tyes\t1\t5\t0\t20\t.\t.\tte_to_gene\tno\tG2\t+\tT2\t.\t.\t.\tte_initiated\tnovel\tyes\t.\tNA\tNA\tNA\n" >> "$T/sjs/per_sample/S2_junctions_te-gene-junctions.tsv"
+printf "E3\tS2\tchr1\t5\t6\t+\t1\tyes\t1\t3\t0\t20\t.\t.\tgene_to_te\tno\tG3\t+\tT3\t.\t.\t.\tte_exonized\tnovel\tno\t.\tNA\tNA\tNA\n" >> "$T/sjs/per_sample/S2_junctions_te-gene-junctions.tsv"
 
 if ! python3 workflow/scripts/chimera_splice_junctions_summary_mqc.py \
       --te-events "$T/sjs/cohort.tsv" \
@@ -66,14 +66,15 @@ check(h["data"]["S2"]["te_to_gene"] == 2, f"S2 te_to_gene count wrong: {h['data'
 check(h["data"]["S2"]["gene_to_te"] == 1, f"S2 gene_to_te count wrong: {h['data']['S2']}")
 # cohort-level, deduplicated: 3 unique events total
 check("3" in h["description"], f"cohort total (3 unique events) not quoted: {h['description']}")
-# THE POINT: te_initiated split into upstream/internal, not lumped together
+# THE POINT: te_initiated split by replaces_gene_exons, not lumped together
 te_data = t["data"]
-check("TE-initiated (upstream)" in te_data and te_data["TE-initiated (upstream)"]["count"] == 1,
+check("TE-initiated, keeps the gene's first exon" in te_data
+      and te_data["TE-initiated, keeps the gene's first exon"]["count"] == 1,
       f"te_initiated upstream count wrong: {te_data}")
-check("TE-initiated (internal, skips an earlier exon)" in te_data
-      and te_data["TE-initiated (internal, skips an earlier exon)"]["count"] == 1,
+check("TE-initiated, replaces the gene's first exon(s)" in te_data
+      and te_data["TE-initiated, replaces the gene's first exon(s)"]["count"] == 1,
       f"te_initiated internal count wrong: {te_data}")
-check("TE-exonized" in te_data and te_data["TE-exonized"]["count"] == 1,
+check("TE-exonized, inserted" in te_data and te_data["TE-exonized, inserted"]["count"] == 1,
       f"te_exonized count wrong: {te_data}")
 sys.exit(0 if ok else 1)
 PY

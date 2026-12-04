@@ -27,12 +27,14 @@ guard_init
 #          inside the gene's overall genomic span)
 #   B2 (-) same as B, mirrored to the minus strand             -> te_initiated / internal
 #   C  (+) gene_to_te,  no exon downstream of the donor exon  -> te_terminated
-#   D  (+) gene_to_te,  an exon downstream of the donor exon  -> te_exonized
+#   D  (+) gene_to_te,  an exon downstream of the donor exon  -> te_terminated,
+#          one junction cannot show the TE exon's exit           replaces_gene_exons yes
 #   E  (+) gene_to_te,  TE genomically UPSTREAM of the gene   -> te_terminated, NEVER
 #          (REGRESSION: old code called this te_initiated         te_initiated
 #          purely from TE-vs-gene span position, ignoring
 #          that the junction's direction is gene_to_te)
 #   F  (+) gene_to_te,  donor/acceptor on different chroms    -> "." (trans)
+#   G  (+) both junctions of a TE exon (gene -> TE -> gene)    -> te_exonized x2
 mkdir -p "$T/cr"
 {
   printf 'chr1\t1999\t2300\tGENE_A\t.\t+\n'
@@ -40,6 +42,7 @@ mkdir -p "$T/cr"
   printf 'chr1\t41999\t45300\tGENE_B2\t.\t-\n'
   printf 'chr1\t61999\t62300\tGENE_C\t.\t+\n'
   printf 'chr1\t81999\t85300\tGENE_D\t.\t+\n'
+  printf 'chr1\t139999\t145300\tGENE_G\t.\t+\n'
   printf 'chr1\t105000\t106000\tGENE_E\t.\t+\n'
   printf 'chr1\t121999\t122300\tGENE_F\t.\t+\n'
 } > "$T/cr/genes.bed"
@@ -53,6 +56,8 @@ mkdir -p "$T/cr"
   printf 'chr1\t61999\t62300\tGENE_C\t.\t+\n'
   printf 'chr1\t81999\t82300\tGENE_D\t.\t+\n'
   printf 'chr1\t84999\t85300\tGENE_D\t.\t+\n'
+  printf 'chr1\t139999\t140300\tGENE_G\t.\t+\n'
+  printf 'chr1\t144999\t145300\tGENE_G\t.\t+\n'
   printf 'chr1\t105000\t106000\tGENE_E\t.\t+\n'
   printf 'chr1\t121999\t122300\tGENE_F\t.\t+\n'
 } > "$T/cr/exons.bed"
@@ -63,6 +68,7 @@ mkdir -p "$T/cr"
   printf 'chr1\t42999\t43500\tTE_B2\t.\t-\tL1\tLINE\tL1PA2\n'
   printf 'chr1\t63000\t63500\tTE_C\t.\t+\tL1\tLINE\tL1PA2\n'
   printf 'chr1\t83000\t83500\tTE_D\t.\t+\tL1\tLINE\tL1PA2\n'
+  printf 'chr1\t141000\t141500\tTE_G\t.\t+\tL1\tLINE\tL1PA2\n'
   printf 'chr1\t100100\t100500\tTE_E\t.\t+\tL1\tLINE\tL1PA2\n'
   printf 'chr2\t100\t500\tTE_F\t.\t+\tL1\tLINE\tL1PA2\n'
 } > "$T/cr/te.bed"
@@ -80,6 +86,8 @@ mkdir -p "$T/cr"
   printf 'chr1\t82301\t+\tchr1\t83000\t+\t1\t0\n'    # D
   printf 'chr1\t106001\t+\tchr1\t100100\t+\t1\t0\n'  # E
   printf 'chr1\t122301\t+\tchr2\t100\t+\t1\t0\n'     # F
+  printf 'chr1\t140301\t+\tchr1\t141000\t+\t1\t0\n'  # G, into the TE exon
+  printf 'chr1\t141400\t+\tchr1\t144999\t+\t1\t0\n'  # G, back out into the gene
 } > "$T/cr/j.junction"
 
 if ! python3 workflow/scripts/classify_chimera_chimeric_reads.py \
@@ -110,28 +118,39 @@ else
   # A: te_to_gene, TE upstream of the gene's only exon -> te_initiated / upstream
   check "A direction" GENE_A direction te_to_gene
   check "A chimera_type" GENE_A chimera_type te_initiated
-  check "A te_initiated_detail" GENE_A te_initiated_detail upstream
+  check "A replaces_gene_exons" GENE_A replaces_gene_exons no
 
   # B: intronic TE splicing past GENE_B's 1st exon into its 2nd -> te_initiated /
   # internal. Old span-based code called this te_exonized (TE's coordinates
   # fall inside the gene's overall span) -- assert the regression explicitly.
   check "B direction" GENE_B direction te_to_gene
   check "B chimera_type (regression: must not be te_exonized)" GENE_B chimera_type te_initiated
-  check "B te_initiated_detail (regression: must not be upstream)" GENE_B te_initiated_detail internal
+  check "B replaces_gene_exons (skips the 1st exon)" GENE_B replaces_gene_exons yes
 
   # B2: same intronic-promoter case, minus strand.
   check "B2 direction" GENE_B2 direction te_to_gene
   check "B2 chimera_type" GENE_B2 chimera_type te_initiated
-  check "B2 te_initiated_detail" GENE_B2 te_initiated_detail internal
+  check "B2 replaces_gene_exons" GENE_B2 replaces_gene_exons yes
 
   # C: gene_to_te, nothing annotated downstream of the donor exon -> te_terminated
   check "C direction" GENE_C direction gene_to_te
   check "C chimera_type" GENE_C chimera_type te_terminated
-  check "C te_initiated_detail (gene_to_te always '.')" GENE_C te_initiated_detail .
+  check "C replaces_gene_exons" GENE_C replaces_gene_exons no
 
-  # D: gene_to_te, an exon annotated downstream of the donor exon -> te_exonized
+  # D: gene_to_te, an exon annotated downstream of the donor exon. One
+  # junction cannot show the transcript leaving the TE again: te_terminated,
+  # replacing the gene's last exon (typing it te_exonized from the
+  # annotation made every TE-terminated transcript leaving an internal exon
+  # exonized)
   check "D direction" GENE_D direction gene_to_te
-  check "D chimera_type" GENE_D chimera_type te_exonized
+  check "D chimera_type" GENE_D chimera_type te_terminated
+  check "D replaces_gene_exons" GENE_D replaces_gene_exons yes
+
+  # G: both junctions of one TE exon -> both te_exonized, nothing replaced
+  got=$(awk -F'\t' 'NR==1{for(i=1;i<=NF;i++)h[$i]=i;next} $h["gene_id"]=="GENE_G"{print $h["direction"]":"$h["chimera_type"]":"$h["replaces_gene_exons"]}' "$T/cr/out.tsv" | sort | tr '\n' ' ')
+  if [ "$got" != "gene_to_te:te_exonized:no te_to_gene:te_exonized:no " ]; then
+    echo "ERROR: G (both junctions of a TE exon) -- expected both te_exonized, got '$got'"; FAIL=1
+  fi
 
   # E: gene_to_te into a TE that sits genomically UPSTREAM of the gene. Old
   # span-based code called this te_initiated (TE span before gene span,

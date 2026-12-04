@@ -94,16 +94,15 @@ existing consumers of this column keep working):
     A TE exon whose second junction was not seen is typed by the side that
     was (te_terminated or te_initiated).
 
-te_initiated_detail (te_to_gene events only, "." otherwise): a finer split
-that classify_chimera_assembly.py's own te_initiated does NOT distinguish
-(so it is reported as its own column, not folded into chimera_type, to keep
-chimera_type's vocabulary identical across both screens):
-  upstream  the acceptor exon is the gene's own most-5' annotated exon (per
-            exons.bed) -- the TE splices directly into where the gene
-            already starts.
-  internal  the gene has an annotated exon further upstream that this
-            junction's transcript skips -- the TE is acting as an
-            alternative, INTERNAL promoter (the intronic-MT2/MERVL case).
+Reported classification (chimera_exon_context.shape and friends): the
+screen's own label above becomes chimera_type (te_initiated / te_exonized /
+te_terminated, an annotated_splice or antisense junction typed by its
+direction), chimera_status (novel / annotated / antisense),
+replaces_gene_exons (yes when the gene has an exon this junction's
+transcript cannot contain: upstream of a te_initiated acceptor, downstream of
+a te_terminated donor, inside a te_exonized junction's intron) and
+splice_site (in_te here; near_te for the near-TE routes added by
+chimera_splice_junctions_counts.py).
 
 Where the two screens genuinely cannot agree, even post-fix: assembly's
 te_initiated is decided from StringTie's own assembled TSS (real observed
@@ -127,7 +126,7 @@ for non-canonical junctions). It is used three ways:
   - when a breakpoint overlaps exons of several genes, a gene on the
     junction's own strand is preferred (prefer_gene_on_strand);
   - a gene<->TE junction still on the strand OPPOSITE its gene is typed
-    antisense_to_gene, not te_initiated/te_terminated/te_exonized: it is
+    antisense_to_gene (reported as chimera_status antisense): it is
     antisense transcription through the gene's exon. On a real 4-sample
     run these were the calls that put "initiating" TEs downstream of the
     whole gene.
@@ -137,7 +136,8 @@ Output columns (results/chimera/splice_junctions/per_sample/{sample}_te_gene_jun
     canonical, annotated, unique_reads, multi_reads, overhang,
     donor_hits, acceptor_hits, direction, direction_ambiguous,
     gene_id, gene_strand, te_id, te_subfamily, te_family, te_class,
-    chimera_type, te_initiated_detail, antisense_flag, library_strand,
+    chimera_type, chimera_status, replaces_gene_exons, splice_site,
+    splice_site_distance_bp, antisense_flag, library_strand,
     transcript_strand, gene_strand_match, gtf_annotated_intron
 
 annotated_splice (--annotated-introns): a gene<->TE junction that is an
@@ -167,8 +167,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from chimera_exon_context import (
     ANNOTATED_SPLICE,
     ANTISENSE_TO_GENE,
+    SHAPE_COLUMNS,
     build_gene_exon_positions,
-    exon_upstream_of,
+    replaces_gene_exons,
+    role_from_direction,
+    shape,
     prefer_gene_on_strand,
     te_exon_partners,
 )
@@ -271,8 +274,18 @@ def main():
     # so the two screens' typing logic can't drift apart.
     gene_exon_positions = build_gene_exon_positions(exons)
 
-    def _exon_upstream_of(gene_id, pos, gene_strand):
-        return exon_upstream_of(gene_exon_positions, gene_id, pos, gene_strand)
+    def junction_shape(label, direction, gene_id, gene_strand, strand, intron_start, intron_end):
+        """SHAPE_COLUMNS for a junction with this screen's label."""
+        ctype, status = shape(label, role_from_direction(direction))
+        if ctype == ".":
+            return [".", ".", ".", ".", "."]
+        s, e = int(intron_start), int(intron_end)
+        st = strand if strand in ("+", "-") else gene_strand
+        donor, acceptor = (s - 1, e + 1) if st != "-" else (e + 1, s - 1)
+        return [ctype, status,
+                replaces_gene_exons(gene_exon_positions, gene_id, ctype, status,
+                                    gene_strand, donor, acceptor),
+                "in_te", 0]
 
     tol = max(args.breakpoint_tolerance, 0)
     lib = args.library_strandedness
@@ -420,7 +433,6 @@ def main():
                 te_span = (ts, tee)
 
             chimera_type = "."
-            te_initiated_detail = "."
             antisense = "."
             if direction in ("gene_to_te", "te_to_gene") and gene_span and te_span:
                 gs, ge, gst = gene_span[0], gene_span[1], gene_strand
@@ -434,11 +446,6 @@ def main():
                     # gene's overall span -- see the module docstring for
                     # why span-containment was wrong here.
                     chimera_type = "te_initiated"
-                    accept_pos = (acceptor0 + acceptor1) // 2
-                    te_initiated_detail = (
-                        "internal" if _exon_upstream_of(gene_id, accept_pos, gst)
-                        else "upstream"
-                    )
                 else:  # gene_to_te
                     # Donor in a gene exon, acceptor in TE: te_terminated,
                     # unless a junction brings this transcript back out of
@@ -472,7 +479,6 @@ def main():
             if gtf_annotated == "yes" and chimera_type in (
                     "te_initiated", "te_terminated", "te_exonized"):
                 chimera_type = ANNOTATED_SPLICE
-                te_initiated_detail = "."
 
             # Strand rule: a junction running on the strand opposite the
             # assigned gene is antisense transcription through that gene's
@@ -480,7 +486,6 @@ def main():
             if match == "no" and chimera_type in (
                     "te_initiated", "te_terminated", "te_exonized"):
                 chimera_type = ANTISENSE_TO_GENE
-                te_initiated_detail = "."
 
             canonical = "yes" if motif in CANONICAL_MOTIFS else "no"
             event_id = f"{chrom}:{intron_start}:{intron_end}:{strand}"
@@ -496,8 +501,10 @@ def main():
                 gene_id if gene_id is not None else ".",
                 gene_strand,
                 te_id if te_id is not None else ".",
-                te_subfamily, te_family, te_class, chimera_type,
-                te_initiated_detail, antisense,
+                te_subfamily, te_family, te_class,
+                *junction_shape(chimera_type, direction, gene_id, gene_strand,
+                                strand, intron_start, intron_end),
+                antisense,
                 lib, transcript_strand, match, gtf_annotated,
             ])
 
@@ -505,10 +512,11 @@ def main():
     # are te_exonized -- see te_exon_partners. Per sample here; the cohort
     # table pairs across samples (chimera_splice_junctions_counts.py).
     paired = te_exon_partners(
-        (i, r[14], r[16], r[18], r[5], r[3], r[4], r[22]) for i, r in enumerate(rows))
+        (i, r[14], r[16], r[18], r[5], r[3], r[4], r[22] if r[23] == "novel" else ".")
+        for i, r in enumerate(rows))
     for i in paired:
-        rows[i][22] = "te_exonized"
-        rows[i][23] = "."
+        r = rows[i]
+        r[22:27] = junction_shape("te_exonized", r[14], r[16], r[17], r[5], r[3], r[4])
 
     header = [
         "event_id", "sample", "chrom", "intron_start", "intron_end",
@@ -516,7 +524,7 @@ def main():
         "multi_reads", "overhang", "donor_hits", "acceptor_hits",
         "direction", "direction_ambiguous",
         "gene_id", "gene_strand", "te_id", "te_subfamily", "te_family",
-        "te_class", "chimera_type", "te_initiated_detail", "antisense_flag",
+        "te_class", *SHAPE_COLUMNS, "antisense_flag",
         "library_strand", "transcript_strand", "gene_strand_match",
         "gtf_annotated_intron",
     ]

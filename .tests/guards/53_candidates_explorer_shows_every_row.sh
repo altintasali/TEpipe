@@ -169,13 +169,13 @@ else
   fi
   for h in "Gene" "TE insertion" "Gene locus" "TE locus" "TE subfamily" \
            "TE family" "TE class" "TE position" "TE orientation" "Distance" \
-           "Screens" "Found by" "Types" "Status" "Screen evidence flags" \
+           "Screens" "Found by" "Type" "Status" "Replaces exons" "Splice site" "Screen evidence flags" \
            "Screen evidence count" "Corroboration flags" "Corroboration count" \
-           "CR motif" "CR max anchor" "CR samples" "CR reads" "CR events" "CR TE type" \
+           "CR motif" "CR max anchor" "CR samples" "CR reads" "CR events" \
            "SJ motif" "SJ unique fraction" "SJ max overhang" \
-           "SJ samples" "SJ reads" "SJ events" "SJ TE type" \
+           "SJ samples" "SJ reads" "SJ events" \
            "Assembly strand" "Assembly transcripts" \
-           "Assembly reads" "Assembly TE type" \
+           "Assembly reads" \
            "Assembly transcript IDs" "Replicated" "TElocal active" \
            "TElocal reads"; do
     if ! grep -qF "\"$h\"" "$T/exp/out.html"; then

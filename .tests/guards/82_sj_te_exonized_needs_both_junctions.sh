@@ -64,7 +64,7 @@ check "$T/S2.tsv" "chr1:1201:2049:+" te_terminated   # partner not in this sampl
 check "$T/S3.tsv" "chr1:2251:3000:+" te_initiated
 
 # cohort table, S2 and S3 only: the pair is found across samples
-python3 workflow/scripts/chimera_splice_junctions_counts.py --tables "$T/S2.tsv" "$T/S3.tsv" \
+python3 workflow/scripts/chimera_splice_junctions_counts.py --exons "$T/exons.bed" --tables "$T/S2.tsv" "$T/S3.tsv" \
     --sample-names S2 S3 --out-events "$T/events.tsv" --out-te-events "$T/te_events.tsv" > "$T/c.log" 2>&1 \
   || { echo "ERROR: chimera_splice_junctions_counts.py failed"; cat "$T/c.log"; exit 1; }
 check "$T/te_events.tsv" "chr1:1201:2049:+" te_exonized

@@ -31,6 +31,11 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from chimera_exon_context import (
+    chimeric_te_exon_partners,
+    load_gene_exon_positions,
+    replaces_gene_exons,
+)
 from gz_io import open_read, open_write
 
 ANNOTATION_COLUMNS = [
@@ -39,7 +44,8 @@ ANNOTATION_COLUMNS = [
     "junction_type", "canonical",
     "repeat_flag", "direction", "direction_ambiguous",
     "gene_id", "gene_strand", "te_id", "te_subfamily",
-    "te_family", "te_class", "chimera_type", "te_initiated_detail",
+    "te_family", "te_class", "chimera_type", "chimera_status",
+    "replaces_gene_exons", "splice_site", "splice_site_distance_bp",
     "antisense_flag",
     "library_strand", "transcript_strand", "gene_strand_match",
     "gene_te_distance", "max_anchor",
@@ -62,6 +68,7 @@ def load(path):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tables", required=True, nargs="+")
+    ap.add_argument("--exons", required=True, help="results/reference/exons.bed")
     ap.add_argument("--sample-names", required=True, nargs="+")
     ap.add_argument("--out-events", required=True)
     ap.add_argument("--out-counts", required=False)
@@ -101,6 +108,15 @@ def main():
                     ev[col] = row.get(col, ".")
     for ev in events.values():
         ev["max_anchor"] = "." if ev["best_anchor"] is None else ev["best_anchor"]
+    # TE exons whose two junctions were seen in different samples: the
+    # per-sample classifier pairs within a sample only (te_exon_partners)
+    exons = load_gene_exon_positions(args.exons)
+    for eid in chimeric_te_exon_partners(events.items()):
+        ev = events[eid]
+        ev["chimera_type"], ev["chimera_status"] = "te_exonized", "novel"
+        ev["replaces_gene_exons"] = replaces_gene_exons(
+            exons, ev["gene_id"], "te_exonized", "novel", ev["gene_strand"],
+            int(ev["donor_breakpoint"]), int(ev["acceptor_breakpoint"]))
     # keep the first sample that saw each event (stable order)
     order = sorted(events, key=lambda e: (events[e]["sample"], e))
 

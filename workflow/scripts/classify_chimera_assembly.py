@@ -74,8 +74,27 @@ orientation matters for LTR-promoter chimeras, where the promoter only
 drives transcription in the LTR's own orientation.
 
 Single-exon transcripts overlapping a TE have no splice evidence to confirm
-they connect to anything -> unspliced_te_only, reported separately at lower
+they connect to anything -> te_only, reported separately at lower
 confidence rather than classified.
+
+Reported classification (chimera_exon_context.shape and friends): the step
+labels above say how a transcript was classified; the table reports them as
+  chimera_type         te_initiated (steps 1-3; an annotated_exon_extended_
+                       into_te or antisense call by the TE exon: the first
+                       exon), te_terminated (step 4, or the TE in the last
+                       exon), te_exonized (step 5, or an internal exon),
+                       te_only (single exon)
+  chimera_status       novel (te_initiated, te_initiated_intergenic,
+                       te_terminated, te_exonized), annotated (the
+                       annotated_* labels), antisense (strand rule); "." for
+                       te_only
+  replaces_gene_exons  yes when the matched gene has an exon wholly before
+                       the transcript start (te_initiated), wholly after its
+                       end (te_terminated) or inside an intron around the TE
+                       exon (te_exonized); "." with no matched gene (the
+                       intergenic te_initiated calls) or for antisense
+  splice_site          "." (no junction is measured here; see
+                       te_acceptor_distance_bp for a last-exon TE)
 
 Reuses the same reference tracks the junction screen already builds
 (results/reference/genes.bed, exons.bed, te.bed from annotation_to_bed.py),
@@ -95,7 +114,8 @@ Output columns (results/chimera/assembly/transcripts.tsv):
     te_id, te_subfamily, te_family, te_class, te_strand, te_overlap_exon_rank,
     te_hits_all, te_orientation_match (transcript strand vs. TE strand),
     matched_gene_id, matched_gene_strand, gene_hits_all, strand_match,
-    chimera_type
+    chimera_type, chimera_status, replaces_gene_exons, splice_site,
+    splice_site_distance_bp, te_acceptor_distance_bp
 
 This step is ANNOTATE-ONLY like classify_chimera_chimeric_reads.py: nothing is
 filtered here except -m/-c thresholds already applied by StringTie itself.
@@ -122,6 +142,11 @@ from chimera_exon_context import (
     ANNOTATED_PROMOTER,
     ANNOTATED_TERMINAL_EXON,
     ANTISENSE_TO_GENE,
+    SHAPE_COLUMNS,
+    load_gene_exon_positions,
+    replaces_gene_exons_transcript,
+    role_from_exon_rank,
+    shape,
 )
 from gz_io import open_write
 
@@ -343,6 +368,7 @@ def main():
     tol = max(args.breakpoint_tolerance, 0)
 
     transcripts = load_transcripts(args.gtf)
+    gene_exon_positions = load_gene_exon_positions(args.exons)
 
     header = [
         "transcript_id", "gtf_gene_id", "chrom", "strand", "n_exons",
@@ -351,7 +377,7 @@ def main():
         "te_id", "te_subfamily", "te_family", "te_class", "te_strand",
         "te_overlap_exon_rank", "te_hits_all", "te_orientation_match",
         "matched_gene_id", "matched_gene_strand", "gene_hits_all", "strand_match",
-        "chimera_type", "te_acceptor_distance_bp",
+        *SHAPE_COLUMNS, "te_acceptor_distance_bp",
     ]
     rows = []
 
@@ -374,7 +400,7 @@ def main():
                         transcript_start, transcript_end, s, e,
                         te_id, te_sub, te_fam, te_cls, te_strand, 1,
                         ",".join(te_all), orientation_match(strand, te_strand),
-                        ".", ".", "", "NA", "unspliced_te_only", ".",
+                        ".", ".", "", "NA", "te_only", ".", ".", ".", ".", ".",
                     ])
                     break
             continue
@@ -545,13 +571,17 @@ def main():
             b_s, b_e = te_bounds
             acceptor_distance = (0 if b_s - tol <= acc <= b_e + tol
                                  else min(abs(acc - b_s), abs(acc - b_e)))
+        ctype, status = shape(chimera_type, role_from_exon_rank(te_rank, n_exons))
         rows.append([
             tid, t["gene_id"], chrom, strand, n_exons,
             transcript_start, transcript_end, te_exon_s, te_exon_e,
             te_id, te_sub, te_fam, te_cls, te_strand, te_rank,
             ",".join(te_hits_all), orientation_match(strand, te_strand),
             matched_gene_id, matched_gene_strand, ",".join(gene_hits_all), strand_match,
-            chimera_type, acceptor_distance,
+            ctype, status,
+            replaces_gene_exons_transcript(gene_exon_positions, matched_gene_id, ctype, status,
+                                           matched_gene_strand, sorted(ex), te_rank),
+            ".", ".", acceptor_distance,
         ])
 
     os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)

@@ -38,7 +38,12 @@ def main():
     gene_te = [r for r in rows if r.get("direction") in ("gene_to_te", "te_to_gene")]
     direction = collections.Counter(r.get("direction", ".") for r in rows)
     ambiguous = collections.Counter(r.get("direction_ambiguous", "no") for r in rows)
-    chimera_type = collections.Counter(r.get("chimera_type", ".") for r in gene_te)
+    # novel calls by chimera_type; antisense / annotated by status
+    chimera_type = collections.Counter(
+        r.get("chimera_type", ".") if r.get("chimera_status") == "novel"
+        else r.get("chimera_status", ".") for r in gene_te)
+    replaces = collections.Counter(
+        r.get("replaces_gene_exons", ".") for r in gene_te if r.get("chimera_status") == "novel")
     canonical = collections.Counter(r.get("canonical", "no") for r in rows)
     # Canonical rate PER DIRECTION. "canonical" here means STAR reported any
     # recognised splice motif (GT/AG, GC/AG, AT/AC + reverse complements);
@@ -65,9 +70,9 @@ def main():
     # Deliberately NOT "direction_ambiguous": every direction_* row above is
     # a direction *category*, so that name would read as a ninth class.
     lines.append(("ambiguous_direction", str(ambiguous.get("yes", 0))))
-    for key in ("te_initiated", "te_terminated", "te_exonized",
-                "antisense_to_gene", "trans", "."):
+    for key in ("te_initiated", "te_exonized", "te_terminated", "antisense", "."):
         lines.append((f"chimera_type_{key}", str(chimera_type.get(key, 0))))
+    lines.append(("replaces_gene_exons_yes", str(replaces.get("yes", 0))))
     lines.append(("canonical_yes", str(canonical.get("yes", 0))))
     lines.append(("canonical_no", str(canonical.get("no", 0))))
     # per-direction canonical counts; the report derives the % from the

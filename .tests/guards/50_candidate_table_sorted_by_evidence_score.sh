@@ -46,7 +46,7 @@ check(d.get("plot_type") == "table",
 headers = d.get("headers", {})
 for col in ("Gene", "TE insertion", "TE subfamily", "TE class",
             "TE position", "TE orientation", "Distance", "Score", "Screens",
-            "Found by", "Types", "Status", "CR motif", "CR max anchor", "CR samples", "CR reads", "SJ motif",
+            "Found by", "Type", "Status", "Replaces exons", "Splice site", "CR motif", "CR max anchor", "CR samples", "CR reads", "SJ motif",
             "SJ unique fraction", "SJ max overhang",
             "SJ samples", "SJ reads", "Assembly strand",
             "Assembly transcripts", "Replicated", "TElocal reads"):
@@ -88,8 +88,8 @@ check(scores == sorted(scores, reverse=True),
 # computed, for every row -- both Gapdh and Actb have a junction with
 # n_samples > 1 and must read "yes"; Myc/Tp53/Sox2 must read "no".
 want_replicated = {
-    "GAPDH | L1PA2_dup1": "yes", "Actb | AluY_dup9": "yes",
-    "Myc | L1MdA_dup4": "no", "Sox2 | SVA_dup3": "no", "Tp53 | MIR_dup2": "no",
+    "GAPDH | L1PA2_dup1 | terminated": "yes", "Actb | AluY_dup9 | initiated": "yes",
+    "Myc | L1MdA_dup4 | initiated": "no", "Sox2 | SVA_dup3 | exonized": "no", "Tp53 | MIR_dup2 | initiated": "no",
 }
 for r, want in want_replicated.items():
     got = d["data"][r].get("Replicated")
@@ -98,9 +98,9 @@ for r, want in want_replicated.items():
 # TElocal blank-vs-0 survives: Sox2 (assembly-only, telocal never touched
 # it) must have NO "TElocal reads" key at all (blank cell), while at least
 # one other row (telocal_active resolved to yes/no) has an explicit 0.
-check("TElocal reads" not in d["data"]["Sox2 | SVA_dup3"],
+check("TElocal reads" not in d["data"]["Sox2 | SVA_dup3 | exonized"],
       "TElocal reads must be blank (unset), not 0, when TElocal never ran for a pair")
-check(any("TElocal reads" in v and v["TElocal reads"] == 0 for k, v in d["data"].items() if k != "Sox2 | SVA_dup3"),
+check(any("TElocal reads" in v and v["TElocal reads"] == 0 for k, v in d["data"].items() if k != "Sox2 | SVA_dup3 | exonized"),
       "expected at least one row with TElocal reads == 0 (measured, found nothing)")
 
 # The section must say the order ranks evidence and is not a verdict, and
@@ -167,17 +167,19 @@ mkdir -p "$T/sel"
 python3 - "$T/sel" <<'PY' || FAIL=1
 import gzip, sys
 T = sys.argv[1]
-cols = ["gene_id","te_id","te_subfamily","te_family","te_class","found_by","n_screens",
+cols = ["gene_id","te_id","chimera_type","chimera_status","replaces_gene_exons",
+        "te_subfamily","te_family","te_class","found_by","n_screens",
         "screen_evidence","n_screen_evidence","corroboration","n_corroboration",
-        "cr_events","cr_reads","cr_max_samples","cr_canonical","cr_chimera_types",
+        "cr_events","cr_reads","cr_max_samples","cr_canonical",
         "telocal_active","telocal_count","telocal_locus","assembly_transcripts",
-        "assembly_chimera_types","assembly_strand_match","assembly_transcript_ids",
-        "sj_events","sj_reads","sj_max_samples","sj_canonical","sj_chimera_types"]
+        "assembly_strand_match","assembly_transcript_ids",
+        "sj_events","sj_reads","sj_max_samples","sj_canonical"]
 with gzip.open(f"{T}/A.tsv.gz", "wt") as fh:
     fh.write("\t".join(cols) + "\n")
     for i in range(30):
         d = dict.fromkeys(cols, ".")
-        d.update(gene_id=f"G{i:03d}", te_id="T1", n_screens="1", found_by="sj", cr_reads="0",
+        d.update(gene_id=f"G{i:03d}", te_id="T1", chimera_type="te_initiated",
+                 chimera_status="novel", replaces_gene_exons="no", n_screens="1", found_by="sj", cr_reads="0",
                  cr_max_samples="0", sj_reads=str(i), sj_max_samples="1", sj_events="1")
         fh.write("\t".join(d[c] for c in cols) + "\n")
 PY
@@ -192,7 +194,7 @@ python3 - "$T/sel" <<'PY' || FAIL=1
 import json, sys
 a = json.load(open(f"{sys.argv[1]}/A.json"))
 ok = True
-want = [f"G{i:03d} | T1" for i in range(29, 19, -1)]
+want = [f"G{i:03d} | T1 | initiated" for i in range(29, 19, -1)]
 if list(a["data"]) != want:
     print(f"ERROR: expected the 10 highest-Score pairs {want}, got {list(a['data'])}"); ok = False
 if "the <strong>10</strong> with the highest Score" not in a.get("description", ""):

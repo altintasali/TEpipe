@@ -4,8 +4,9 @@
   chimera_splice_junctions_highlights_mqc.json  per-sample gene<->TE junction
                                       counts by direction, plus cohort totals.
   chimera_splice_junctions_te_type_mqc.json     cohort-wide candidate counts
-                                      by chimera_type, with te_initiated split
-                                      into upstream/internal.
+                                      by chimera_type, each novel type split
+                                      by replaces_gene_exons, plus annotated
+                                      and antisense junctions.
 
 Modelled on chimera_assembly_summary_mqc.py: like the assembly screen, this
 one has no per-candidate row worth rendering individually here (that is what
@@ -52,23 +53,24 @@ from gz_io import open_read, open_write
 
 DIRECTIONS = ["gene_to_te", "te_to_gene"]
 
-# te_initiated is split by te_initiated_detail (classify_chimera_splice_
-# junctions.py) into upstream/internal -- the distinction only this screen
-# makes, and the point of the classification fix that added the column:
-# see that script's module docstring for the full bug/fix reasoning.
-# te_exonized/te_terminated have no such split (te_initiated_detail is "."
-# for gene_to_te events).
+# Novel junctions by chimera_type, each split by replaces_gene_exons (does
+# the TE take the place of gene exons, or is every gene exon kept); annotated
+# and antisense junctions as one bar each (chimera_exon_context.py).
 TE_TYPE_CATEGORIES = [
-    "te_initiated_upstream", "te_initiated_internal",
-    "te_exonized", "te_terminated", "antisense_to_gene", "annotated_splice",
+    "te_initiated_keeps", "te_initiated_replaces",
+    "te_exonized_keeps", "te_exonized_replaces",
+    "te_terminated_keeps", "te_terminated_replaces",
+    "annotated", "antisense",
 ]
 TE_TYPE_LABEL = {
-    "te_initiated_upstream": "TE-initiated (upstream)",
-    "te_initiated_internal": "TE-initiated (internal, skips an earlier exon)",
-    "te_exonized": "TE-exonized",
-    "te_terminated": "TE-terminated",
-    "antisense_to_gene": "Antisense to the gene (opposite strand)",
-    "annotated_splice": "Annotated GTF intron (known splicing)",
+    "te_initiated_keeps": "TE-initiated, keeps the gene's first exon",
+    "te_initiated_replaces": "TE-initiated, replaces the gene's first exon(s)",
+    "te_exonized_keeps": "TE-exonized, inserted",
+    "te_exonized_replaces": "TE-exonized, replaces gene exon(s)",
+    "te_terminated_keeps": "TE-terminated, keeps the gene's last exon",
+    "te_terminated_replaces": "TE-terminated, replaces the gene's last exon(s)",
+    "annotated": "Annotated (known splicing)",
+    "antisense": "Antisense to the gene (opposite strand)",
 }
 
 
@@ -81,17 +83,14 @@ def read_table(path):
 
 
 def te_type_key(row):
-    """chimera_type, with te_initiated split by te_initiated_detail."""
-    c = row.get("chimera_type", "")
-    if c == "te_initiated":
-        detail = row.get("te_initiated_detail", ".")
-        if detail in ("upstream", "internal"):
-            return f"te_initiated_{detail}"
-        return None  # defensive: classify_chimera_splice_junctions.py
-        # always sets one of the two for a real te_initiated row.
-    if c in ("te_exonized", "te_terminated", "antisense_to_gene",
-             "annotated_splice"):
-        return c
+    """TE_TYPE_CATEGORIES key for a junction, None if untyped."""
+    ctype, status = row.get("chimera_type", "."), row.get("chimera_status", ".")
+    if status in ("annotated", "antisense"):
+        return status
+    if status == "novel" and ctype in ("te_initiated", "te_exonized", "te_terminated"):
+        rep = row.get("replaces_gene_exons", ".")
+        if rep in ("yes", "no"):
+            return f"{ctype}_{'replaces' if rep == 'yes' else 'keeps'}"
     return None
 
 
@@ -230,32 +229,22 @@ def main():
     if any(te_type_counts.values()):
         te_type_doc.update({
             "description": (
-                "Cohort-wide gene-TE junctions by chimera_type. "
-                "<code>te_initiated</code> is split into "
-                "<em>upstream</em>/<em>internal</em> by "
-                "<code>te_initiated_detail</code> -- a distinction only "
-                "this screen makes (see Help)."
+                "Cohort-wide gene-TE junctions by chimera_type, each "
+                "split by whether the TE replaces gene exons "
+                "(<code>replaces_gene_exons</code>; see Help)."
             ),
             "helptext": (
-                "<code>te_initiated_upstream</code>: the acceptor exon is "
-                "the gene's own most-5' annotated exon -- a conventional "
-                "TE-initiated transcript. <code>te_initiated_internal</code>"
-                ": the gene has an annotated exon further upstream that "
-                "this junction's transcript skips -- an intronic TE "
-                "promoter. Both used to be reported as a single "
-                "<code>te_initiated</code> or <code>te_exonized</code> "
-                "call depending on where the TE's coordinates happened to "
-                "sit relative to the gene's overall span, which is a bug "
-                "fixed in classify_chimera_splice_junctions.py: an "
-                "intronic TE promoter splicing past the gene's real first "
-                "exon (now <code>te_initiated_internal</code>) used to be "
-                "scored <code>te_exonized</code> just because its "
-                "coordinates fell inside the gene body, even though the "
-                "junction itself says the transcript starts there -- see "
-                "that script's module docstring for the full reasoning. "
-                "<code>te_exonized</code> and <code>te_terminated</code> "
-                "keep their usual meaning: an internal exon, or the last "
-                "one, respectively."
+                "<em>keeps</em>: every gene exon on that side stays in the "
+                "transcript -- a TE spliced into the gene's first exon, "
+                "a TE exon inserted between two neighbouring exons, or a "
+                "TE after the gene's last exon. <em>replaces</em>: the gene "
+                "has exons this junction's transcript cannot contain -- an "
+                "intronic TE promoter that skips the gene's first exon(s), "
+                "a TE exon standing in for internal exons, or a TE that "
+                "ends the transcript before the gene's last exon(s). "
+                "Annotated junctions are GTF introns with a splice site "
+                "in a TE (known splicing); antisense ones run opposite the "
+                "gene's strand."
             ),
             "plot_type": "bar",
             "pconfig": {

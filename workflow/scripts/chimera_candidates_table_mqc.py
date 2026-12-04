@@ -31,7 +31,6 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from chimera_exon_context import CHIMERA_CALL_TYPES
 from gz_io import open_read, open_write
 
 PARENT_ID = "chimera"
@@ -103,17 +102,26 @@ COLUMNS = [
      "\"cr+sj\". How much weight agreement between screens deserves has "
      "not been established -- see the guide. The CR / SJ / Assembly "
      "column-block headers below match these same three tokens.", "str"),
-    # Synthetic, like replicated below: the union of the chimera calls any
-    # screen made for the pair, from the three *_chimera_types columns.
-    ("types", "Types",
-     "Chimera types any screen called for this pair, comma-joined. The "
-     "per-screen lists are in candidates.tsv.gz.", "str"),
+    ("chimera_type", "Type",
+     "What the TE does in the transcript: te_initiated (the transcript "
+     "starts in the TE), te_exonized (the TE is an internal exon) or "
+     "te_terminated (the transcript ends in the TE). One row per shape: "
+     "two shapes of one gene-TE pair are separate rows.", "str"),
     ("chimera_status", "Status",
-     "Which kinds of chimera support this pair, \"+\"-joined: novel (a new "
-     "TE-initiated / terminated / exonized transcript), annotated (a "
-     "TE-driven transcript the reference annotation already has) and "
-     "antisense (the TE joined to the gene's exon on the opposite strand). "
-     "See the guide.", "str"),
+     "novel (a new TE-containing transcript), annotated (the reference "
+     "annotation already has it) or antisense (the TE joined to the "
+     "gene's exon on the opposite strand). See the guide.", "str"),
+    ("replaces_gene_exons", "Replaces exons",
+     "yes: the TE takes the place of gene exons -- a TE promoter that "
+     "skips the gene's first exon(s), a TE exon standing in for internal "
+     "ones, or a TE that ends the transcript before the gene's last "
+     "exon(s). no: every gene exon on that side is kept. Blank for "
+     "antisense.", "str"),
+    ("splice_site", "Splice site",
+     "Where the splice joining the TE side to the gene lies: in_te, or "
+     "near_te (in the same new exon, a few hundred bp from the TE; the "
+     "SJ screen's near-TE route). Blank when only the assembly screen "
+     "found the row.", "str"),
     ("cr_canonical", "CR motif",
      "A recognised splice motif on at least one chimeric-junction read "
      "(STAR, chimeric-reads screen). The guide below calls this the best "
@@ -282,7 +290,13 @@ def main():
         # " | ", never " / ": MultiQC cleans table row names like filenames
         # and splits on "/", taking the basename -- which silently dropped the
         # gene and left only the TE id. Measured; guard 50 pins it.
-        key = f"{gene} | {r.get('te_id', '.')}"
+        # one row per chimera shape, so the shape is part of the name
+        shape = r.get("chimera_type", ".").replace("te_", "", 1)
+        if r.get("chimera_status", "novel") != "novel":
+            shape += f", {r['chimera_status']}"
+        if r.get("replaces_gene_exons") == "yes":
+            shape += ", replaces exons"
+        key = f"{gene} | {r.get('te_id', '.')} | {shape}"
         # a duplicate key would silently drop a row; disambiguate with gene_id
         if key in data:
             key = f"{key} ({r.get('gene_id', '.')})"
@@ -296,12 +310,6 @@ def main():
                 # than recomputing it from the raw sample counts here.
                 value = ("yes" if "multi_sample"
                          in r.get("corroboration", ".").split(",") else "no")
-            elif col == "types":
-                calls = {t for c in ("cr_chimera_types", "sj_chimera_types",
-                                     "assembly_chimera_types")
-                         for t in r.get(c, ".").split(",")
-                         if t in CHIMERA_CALL_TYPES}
-                value = ",".join(sorted(calls)) or "."
             else:
                 value = r.get(col, ".")
             if kind in ("intna", "fracna"):

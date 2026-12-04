@@ -9,29 +9,22 @@ without a read being counted twice.
 Writes:
   --out       feature x sample estimated read counts (rounded to 3 decimals;
               round them for DESeq2/edgeR), every feature of the reference,
-              in the order genes, chimeras (CHIM:<gene_id>:<te_id>), TE
-              transcripts (TETX:<te_id>), TE loci
+              in the order genes, chimeras (CHIM:<chimera_id>, one per
+              chimera shape: gene:te:chimera_type:novel[:replaces_exons|
+              :keeps_exons]), TE transcripts (TETX:<te_id>), TE loci
   --features  one row per matrix row, in the same order:
-              feature, kind (gene | chimera | te_transcript | te), gene_id (chimeras: the
-              gene; genes: itself), gene_name, te (chimeras: te_id; TE loci:
-              the locus), te_subfamily, te_family, te_class, n_targets
-              (GENCODE transcripts or chimera models summed), and for chimera
-              rows (TE transcripts: te_initiated_intergenic; TE loci and genes: "."):
-                chimera_type   what the row's reads were counted on: the type
-                               of its model(s) -- a junction model's direction
-                               (te_initiated: TE exon spliced into the gene;
-                               te_terminated: gene spliced into the TE;
-                               te_exonized: TE exon between two gene exons),
-                               an assembled transcript's assembly type (if it
-                               has no te_* type, its annotated_* label: the TE
-                               sits inside an annotated exon of that model)
-                screen_types   every novel type the screens gave the pair
-                model_sources  how the model(s) were built (assembly,
-                               junction_te_to_gene, junction_gene_to_te,
-                               junction_exonized)
-              plus candidates.tsv.gz's te_position, te_gene_distance_bp,
-              te_orientation, te_mappability_bin, found_by, n_screens,
-              chimera_status and evidence_score for the pair.
+              feature, kind (gene | chimera | te_transcript | te), gene_id
+              (chimeras: the gene; genes: itself), gene_name, te
+              (chimeras and TE transcripts: te_id; TE loci: the locus),
+              te_subfamily, te_family, te_class, n_targets (GENCODE
+              transcripts or chimera models summed), chimera_type (chimeras;
+              te_initiated for TE transcripts), model_sources (how the
+              row's models were built: assembly, assembly_intergenic,
+              junction_te_to_gene, junction_gene_to_te, junction_exonized),
+              and candidates.tsv.gz's chimera_status, replaces_gene_exons,
+              splice_site, te_position, te_gene_distance_bp, te_orientation,
+              te_mappability_bin, found_by, n_screens and evidence_score for
+              the row ("." where they do not apply).
               A separate table so the matrix stays numeric: join on feature.
 """
 import argparse
@@ -41,24 +34,13 @@ import sys
 import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from chimera_exon_context import chimera_id  # noqa: E402
 from gz_io import open_write  # noqa: E402
 
 
-# a junction model's direction -> the chimera type it represents
-SOURCE_TYPE = {"junction_te_to_gene": "te_initiated", "junction_gene_to_te": "te_terminated",
-               "junction_exonized": "te_exonized"}
-CAND_COLS = ["te_position", "te_gene_distance_bp", "te_orientation", "te_mappability_bin",
-             "found_by", "n_screens", "chimera_status", "evidence_score"]
-
-
-def novel_types(*vals):
-    """Comma-joined, sorted novel types (te_*) found in the given type
-    lists; annotated_* labels describe known structure, not the chimera."""
-    out = set()
-    for v in vals:
-        if isinstance(v, str):
-            out.update(t for t in v.split(",") if t.startswith("te_"))
-    return ",".join(sorted(out)) or "."
+CAND_COLS = ["chimera_status", "replaces_gene_exons", "splice_site", "te_position",
+             "te_gene_distance_bp", "te_orientation", "te_mappability_bin", "found_by",
+             "n_screens", "evidence_score"]
 
 
 def annotate(info, a):
@@ -77,39 +59,34 @@ def annotate(info, a):
     if a.gene_names:
         names = pd.read_csv(a.gene_names, sep="\t", dtype=str).set_index("gene_id").gene_name
         info["gene_name"] = info.gene_id.map(names)
-    for c in ["chimera_type", "screen_types", "model_sources"] + CAND_COLS:
+    for c in ["chimera_type", "model_sources"] + CAND_COLS:
         info[c] = None
     chim = info.kind == "chimera"
+    # CHIM:gene:te:chimera_type:chimera_status[:tail]
+    info.loc[chim, "chimera_type"] = info.feature[chim].str.split(":").str[3]
     if chim.any() and a.candidates:
         cand = pd.read_csv(a.candidates, sep="\t", dtype=str, low_memory=False)
-        cand.index = "CHIM:" + cand.gene_id + ":" + cand.te_id
-        cand = cand[~cand.index.duplicated()]
-        tcols = [c for c in ("cr_chimera_types", "sj_chimera_types", "assembly_chimera_types") if c in cand]
+        cand.index = ["CHIM:" + chimera_id(*k) for k in zip(
+            cand.gene_id, cand.te_id, cand.chimera_type, cand.chimera_status,
+            cand.replaces_gene_exons)]
         rows = cand.reindex(info.feature[chim])
-        info.loc[chim, "screen_types"] = [novel_types(*r) for r in rows[tcols].itertuples(index=False)]
         for c in ["te_subfamily", "te_family", "te_class"] + CAND_COLS:
             if c in cand:
                 info.loc[chim, c] = rows[c].values
-        if a.models:
-            m = pd.read_csv(a.models, sep="\t", dtype=str)
-            m["feature"] = "CHIM:" + m.gene_id + ":" + m.te_id
-            asm = rows.get("assembly_chimera_types", pd.Series(index=rows.index, dtype=object))
-            # an assembled model with no novel type (the TE inside an annotated
-            # exon) keeps the assembly's own label: the row counts that
-            m["type"] = [SOURCE_TYPE.get(s) or (novel_types(asm.get(f)) if novel_types(asm.get(f)) != "."
-                                                else asm.get(f) if isinstance(asm.get(f), str) else ".")
-                         for s, f in zip(m.source, m.feature)]
-            g = m.groupby("feature")
-            info.loc[chim, "chimera_type"] = info.feature[chim].map(
-                g.type.agg(lambda v: ",".join(sorted({t for x in v for t in x.split(",")} - {"."})) or ".")).values
-            info.loc[chim, "model_sources"] = info.feature[chim].map(
-                g.source.agg(lambda v: ",".join(sorted(set(v))))).values
+    if a.models:
+        m = pd.read_csv(a.models, sep="\t", dtype=str)
+        m["feature"] = ["TETX:" + t if g == "." else "CHIM:" + chimera_id(g, t, c, "novel", r)
+                        for g, t, c, r in zip(m.gene_id, m.te_id, m.chimera_type,
+                                              m.replaces_gene_exons)]
+        src = m.groupby("feature").source.agg(lambda v: ",".join(sorted(set(v))))
+        has = chim | tx
+        info.loc[has, "model_sources"] = info.feature[has].map(src).values
     if tx.any():
-        info.loc[tx, "chimera_type"] = "te_initiated_intergenic"
-        info.loc[tx, "model_sources"] = "assembly_intergenic"
+        info.loc[tx, "chimera_type"] = "te_initiated"
+        info.loc[tx, "chimera_status"] = "novel"
     info["gene_name"] = info.gene_name.where(info.kind.isin(["gene", "chimera"]))
     cols = ["feature", "kind", "gene_id", "gene_name", "te", "te_subfamily", "te_family", "te_class",
-            "n_targets", "chimera_type", "screen_types", "model_sources"] + CAND_COLS
+            "n_targets", "chimera_type", "model_sources"] + CAND_COLS
     return info[cols].fillna(".")
 
 
@@ -133,7 +110,7 @@ def main():
     info = t2f.groupby("feature", sort=False).agg(kind=("kind", "first"), n_targets=("target_id", "size")).reset_index()
     info["gene_id"] = [f.split(":")[1] if k == "chimera" else (f if k == "gene" else ".")
                        for f, k in zip(info.feature, info.kind)]
-    info["te"] = [f.split(":", 2)[2] if k == "chimera" else (f.split(":", 1)[1] if k == "te_transcript"
+    info["te"] = [f.split(":")[2] if k == "chimera" else (f.split(":", 1)[1] if k == "te_transcript"
                                                             else (f if k == "te" else "."))
                   for f, k in zip(info.feature, info.kind)]
     info = info.sort_values("kind", key=lambda s: s.map(order), kind="stable")

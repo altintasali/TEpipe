@@ -44,7 +44,7 @@ printf "EVT2\tS2\tchr1\t300\t400\t+\t1\tyes\t1\t15\t0\t20\t.\t.\tte_to_gene\tno\
 printf "EVT3\tS2\tchr1\t500\t600\t+\t1\tyes\t1\t770\t0\t20\t.\t.\tgene_to_gene\tno\tGENE1\t+\t.\t.\t.\t.\t.\t.\t.\tNA\tNA\tNA\n" >> "$T/S2.tsv"
 printf "EVT4\tS2\tchr1\t700\t800\t+\t1\tyes\t1\t210\t0\t20\t.\t.\tother\tno\t.\t.\t.\t.\t.\t.\t.\t.\t.\tNA\tNA\tNA\n" >> "$T/S2.tsv"
 
-if ! python3 workflow/scripts/chimera_splice_junctions_counts.py \
+if ! python3 workflow/scripts/chimera_splice_junctions_counts.py --exons /dev/null \
       --tables "$T/S1.tsv" "$T/S2.tsv" --sample-names S1 S2 \
       --out-events "$T/all_events.tsv" \
       --out-counts "$T/counts_matrix.tsv" \

@@ -279,8 +279,10 @@ rule chimera_chimeric_reads_counts:
         # script leaves stale outputs in place silently.
         script=f"{SCRIPTS_DIR}/chimera_chimeric_reads_counts.py",
         # local modules the script imports -- editing them must re-run this
+        helper=f"{SCRIPTS_DIR}/chimera_exon_context.py",
         gz_io=f"{SCRIPTS_DIR}/gz_io.py",
         tables=chimera_chimeric_reads_counts_input(),
+        exons="results/reference/exons.bed",
     output:
         events="results/chimera/chimeric_reads/all_events.tsv.gz",
         counts="results/chimera/chimeric_reads/counts_matrix.tsv.gz",
@@ -298,7 +300,7 @@ rule chimera_chimeric_reads_counts:
         "results/pipeline_info/logs/chimera_chimeric_reads/counts.log",
     shell:
         "python3 {input.script} "
-        "--tables {input.tables} "
+        "--tables {input.tables} --exons {input.exons} "
         "--sample-names {params.sample_names} "
         "--out-events {output.events} "
         "--out-counts {output.counts} "
@@ -409,7 +411,7 @@ rule chimera_evidence:
         script=f"{SCRIPTS_DIR}/chimera_evidence.py",
         # local modules the script imports -- editing them must re-run this
         gz_io=f"{SCRIPTS_DIR}/gz_io.py",
-        # imports CHIMERA_CALL_TYPES from it -- editing it must re-run this
+        # imports the classification from it -- editing it must re-run this
         helper=f"{SCRIPTS_DIR}/chimera_exon_context.py",
         junction="results/chimera/chimeric_reads/te-gene-chimeras.tsv.gz",
         # TE position / distance / orientation relative to the gene
@@ -502,7 +504,7 @@ rule chimera_candidates_table:
         script=f"{SCRIPTS_DIR}/chimera_candidates_table_mqc.py",
         # local modules the script imports -- editing them must re-run this
         gz_io=f"{SCRIPTS_DIR}/gz_io.py",
-        # imports CHIMERA_CALL_TYPES from it -- editing it must re-run this
+        # imports the classification from it -- editing it must re-run this
         helper=f"{SCRIPTS_DIR}/chimera_exon_context.py",
         evidence="results/chimera/candidates.tsv.gz",
         gene_names="results/reference/gene_id_to_name.tsv.gz",
@@ -532,7 +534,7 @@ def _evidence_column(name):
     # One candidates.tsv.gz column's values (no header), found by NAME.
     # Fixed `cut -fN` positions went stale silently every time
     # chimera_evidence.py's OUT_COLUMNS grew: the TElocal and assembly keys
-    # ended up reading cr_chimera_types / telocal_locus instead, and the
+    # ended up reading the chimera type / telocal_locus instead, and the
     # explorer's TElocal reads / Assembly reads came out blank. A missing
     # column now fails the rule instead.
     return (

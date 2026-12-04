@@ -18,9 +18,11 @@ from pathlib import Path
 SCRIPT = Path(__file__).resolve().parents[2] / "workflow" / "scripts" / "chimera_evidence.py"
 
 JUNCTION_HEADER = ("event_id\tgene_id\tte_id\tte_subfamily\tte_family\tte_class\t"
-                   "canonical\tchimera_type\ttelocal_active\tn_samples\ttotal_reads\n")
+                   "canonical\tchimera_type\ttelocal_active\tn_samples\ttotal_reads\t"
+                   "chimera_status\treplaces_gene_exons\n")
 ASSEMBLY_HEADER = ("transcript_id\tte_id\tte_subfamily\tte_family\tte_class\t"
-                   "matched_gene_id\tstrand_match\tchimera_type\n")
+                   "matched_gene_id\tstrand_match\tchimera_type\t"
+                   "chimera_status\treplaces_gene_exons\n")
 
 
 def gz(path, text):
@@ -29,12 +31,17 @@ def gz(path, text):
     return path
 
 
+def novel(rows):
+    """Every fixture row is a novel call that keeps the gene's exons."""
+    return "".join(line + "\tnovel\tno\n" for line in rows.splitlines() if line)
+
+
 def run_evidence(tmp_path, junction_rows, assembly_rows=None):
-    j = gz(tmp_path / "j.tsv.gz", JUNCTION_HEADER + junction_rows)
+    j = gz(tmp_path / "j.tsv.gz", JUNCTION_HEADER + novel(junction_rows))
     out = tmp_path / "out.tsv.gz"
     cmd = [sys.executable, str(SCRIPT), "--junction", str(j), "--out", str(out)]
     if assembly_rows is not None:
-        a = gz(tmp_path / "a.tsv.gz", ASSEMBLY_HEADER + assembly_rows)
+        a = gz(tmp_path / "a.tsv.gz", ASSEMBLY_HEADER + novel(assembly_rows))
         cmd += ["--assembly", str(a)]
     subprocess.run(cmd, check=True, capture_output=True)
     with gzip.open(out, "rt") as fh:
@@ -97,10 +104,10 @@ def test_n_screens_and_event_aggregation(tmp_path):
     _, rows = run_evidence(
         tmp_path,
         "j1\tG\tT\tsf\tfam\tLINE\tyes\tte_terminated\tno\t2\t50\n"
-        "j2\tG\tT\tsf\tfam\tLINE\tno\tte_exonized\tno\t1\t10\n",
+        "j2\tG\tT\tsf\tfam\tLINE\tno\tte_terminated\tno\t1\t10\n",
         "MSTRG.1\tT\tsf\tfam\tLINE\tG\tyes\tte_terminated\n",
     )
-    assert len(rows) == 1, "events for one pair must collapse to one row"
+    assert len(rows) == 1, "events of one chimera shape must collapse to one row"
     row = rows[0]
     assert row["found_by"] == "cr+assembly"
     assert row["n_screens"] == "2", "reads + assembly found this pair"
@@ -111,6 +118,26 @@ def test_n_screens_and_event_aggregation(tmp_path):
     assert row["n_screen_evidence"] == "2", "bounded by n_screens: both screens found it"
     assert "both_screens" not in row["screen_evidence"], "removed: duplicated n_screens/found_by"
     assert "all_three_screens" not in row["screen_evidence"]
+
+
+def test_each_chimera_shape_is_its_own_row(tmp_path):
+    """Two shapes of one gene-TE pair are different transcripts: separate
+    rows, each with its own events and reads."""
+    j = gz(tmp_path / "j.tsv.gz", JUNCTION_HEADER
+           + "j1\tG\tT\tsf\tfam\tLINE\tyes\tte_initiated\tno\t2\t50\tnovel\tno\n"
+           + "j2\tG\tT\tsf\tfam\tLINE\tyes\tte_initiated\tno\t1\t10\tnovel\tyes\n"
+           + "j3\tG\tT\tsf\tfam\tLINE\tyes\tte_initiated\tno\t1\t7\tannotated\tno\n")
+    out = tmp_path / "out.tsv.gz"
+    subprocess.run([sys.executable, str(SCRIPT), "--junction", str(j), "--out", str(out)],
+                   check=True, capture_output=True)
+    with gzip.open(out, "rt") as fh:
+        h = fh.readline().rstrip("\n").split("\t")
+        rows = [dict(zip(h, line.rstrip("\n").split("\t"))) for line in fh]
+    shapes = {(r["chimera_type"], r["chimera_status"], r["replaces_gene_exons"]): r["cr_reads"]
+              for r in rows}
+    assert shapes == {("te_initiated", "novel", "no"): "50",
+                      ("te_initiated", "novel", "yes"): "10",
+                      ("te_initiated", "annotated", "no"): "7"}
 
 
 def test_without_assembly_every_pair_is_junction_only(tmp_path):
@@ -169,9 +196,9 @@ def test_assembly_only_pair_with_a_nearer_gene_is_left_out(tmp_path):
                      "chr1\t200000\t200200\tFAR_CR\t.\t+\n")
     te = tmp_path / "te.bed"
     te.write_text("chr1\t3000\t3300\tT\t.\t+\tfam\tLINE\tsf\n")
-    j = gz(tmp_path / "j.tsv.gz", JUNCTION_HEADER + "j1\tFAR_CR\tT\tsf\tfam\tLINE\tyes\tte_initiated\tno\t1\t4\n")
-    a = gz(tmp_path / "a.tsv.gz", ASSEMBLY_HEADER + "tx1\tT\tsf\tfam\tLINE\tNEAR\tyes\tte_terminated\n"
-           "tx2\tT\tsf\tfam\tLINE\tFAR\tyes\tte_terminated\ntx3\tT\tsf\tfam\tLINE\tFAR_CR\tyes\tte_terminated\n")
+    j = gz(tmp_path / "j.tsv.gz", JUNCTION_HEADER + novel("j1\tFAR_CR\tT\tsf\tfam\tLINE\tyes\tte_terminated\tno\t1\t4\n"))
+    a = gz(tmp_path / "a.tsv.gz", ASSEMBLY_HEADER + novel("tx1\tT\tsf\tfam\tLINE\tNEAR\tyes\tte_terminated\n"
+           "tx2\tT\tsf\tfam\tLINE\tFAR\tyes\tte_terminated\ntx3\tT\tsf\tfam\tLINE\tFAR_CR\tyes\tte_terminated\n"))
     out = tmp_path / "out.tsv.gz"
     subprocess.run([sys.executable, str(SCRIPT), "--junction", str(j), "--assembly", str(a),
                     "--genes", str(genes), "--exons", str(exons), "--te", str(te), "--out", str(out)],

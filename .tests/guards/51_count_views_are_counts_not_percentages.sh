@@ -53,7 +53,8 @@ T = sys.argv[1]
 rows = []
 for cls, (n, m) in {"te_exonized": (40, 30), "te_initiated": (25, 5),
                     "te_terminated": (18, 12)}.items():
-    rows += [{"chimera_type": cls, "gene_id": f"G{i}", "te_id": f"T{i}",
+    rows += [{"chimera_type": cls, "chimera_status": "novel", "gene_id": f"G{i}",
+              "matched_gene_id": f"G{i}", "te_id": f"T{i}",
               "strand_match": "yes" if i < m else "no"} for i in range(n)]
 with gzip.open(f"{T}/p/candidates.tsv.gz", "wt") as fh:
     w = csv.DictWriter(fh, fieldnames=list(rows[0]), delimiter="\t")

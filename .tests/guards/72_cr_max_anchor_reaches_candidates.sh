@@ -67,7 +67,7 @@ write(f"{T}/S3.tsv.gz", [dict(s1[0], sample="S3")], old_cols)
 
 def counts(tables, names, out):
     subprocess.run([sys.executable, "workflow/scripts/chimera_chimeric_reads_counts.py",
-                    "--tables", *tables, "--sample-names", *names,
+                    "--exons", "/dev/null", "--tables", *tables, "--sample-names", *names,
                     "--out-events", f"{T}/{out}_all.tsv.gz",
                     "--out-te-events", f"{T}/{out}_te.tsv.gz"],
                    check=True, capture_output=True)
@@ -98,7 +98,7 @@ subprocess.run([sys.executable, "workflow/scripts/chimera_candidates_table_mqc.p
                check=True, capture_output=True)
 import json
 d = json.load(open(f"{T}/table.json"))
-e = d["data"].get("GENE1 | TE_UP", {})
+e = d["data"].get("GENE1 | TE_UP | initiated", {})
 check("CR max anchor" in d.get("headers", {}) and e.get("CR max anchor") == 50,
       f"table: 'CR max anchor' column with 50; got {e}")
 sys.exit(0 if ok else 1)

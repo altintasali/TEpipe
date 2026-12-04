@@ -77,7 +77,12 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from chimera_exon_context import te_exon_partners
+from chimera_exon_context import (
+    SHAPE_COLUMNS,
+    load_gene_exon_positions,
+    replaces_gene_exons,
+    te_exon_partners,
+)
 from gz_io import open_read, open_write
 
 ANNOTATION_COLUMNS = [
@@ -85,9 +90,9 @@ ANNOTATION_COLUMNS = [
     "canonical", "annotated", "multi_reads", "overhang",
     "donor_hits", "acceptor_hits", "direction", "direction_ambiguous",
     "gene_id", "gene_strand", "te_id", "te_subfamily", "te_family",
-    "te_class", "chimera_type", "te_initiated_detail", "antisense_flag",
+    "te_class", *SHAPE_COLUMNS, "antisense_flag",
     "library_strand", "transcript_strand", "gene_strand_match",
-    "gtf_annotated_intron", "te_downstream_distance_bp", "te_upstream_distance_bp",
+    "gtf_annotated_intron",
 ]
 
 # directions whose events name a gene and a TE: the TE-restricted outputs
@@ -112,8 +117,20 @@ def load(path):
     return rows
 
 
+def retype(ev, ctype, exons):
+    """Give a novel junction a new chimera_type (a TE exon paired across
+    samples, or a near-TE route) and recompute replaces_gene_exons."""
+    ev["chimera_type"], ev["chimera_status"] = ctype, "novel"
+    s, e = int(ev["intron_start"]), int(ev["intron_end"])
+    st = ev.get("strand") if ev.get("strand") in ("+", "-") else ev.get("gene_strand")
+    donor, acceptor = (s - 1, e + 1) if st != "-" else (e + 1, s - 1)
+    ev["replaces_gene_exons"] = replaces_gene_exons(
+        exons, ev.get("gene_id"), ctype, "novel", ev.get("gene_strand"), donor, acceptor)
+
+
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--exons", required=True, help="results/reference/exons.bed")
     ap.add_argument("--tables", required=True, nargs="+")
     ap.add_argument("--sample-names", required=True, nargs="+")
     ap.add_argument("--out-events", required=True)
@@ -144,6 +161,7 @@ def main():
     if len(args.tables) != len(args.sample_names):
         sys.exit("error: --tables and --sample-names must have equal length")
 
+    exons = load_gene_exon_positions(args.exons)
     events = {}
     for path, sample in zip(args.tables, args.sample_names):
         for row in load(path):
@@ -163,10 +181,10 @@ def main():
     # per-sample classifier pairs within a sample only (te_exon_partners)
     for eid in te_exon_partners(
             (eid, ev.get("direction"), ev.get("gene_id"), ev.get("te_id"), ev.get("strand"),
-             ev.get("intron_start"), ev.get("intron_end"), ev.get("chimera_type"))
+             ev.get("intron_start"), ev.get("intron_end"),
+             ev.get("chimera_type") if ev.get("chimera_status") == "novel" else ".")
             for eid, ev in events.items()):
-        events[eid]["chimera_type"] = "te_exonized"
-        events[eid]["te_initiated_detail"] = "."
+        retype(events[eid], "te_exonized", exons)
     for path, src, ctype, direction, dist in (
             (args.te_downstream, "gene_to_other", "te_terminated", "gene_to_te_downstream",
              "te_downstream_distance_bp"),
@@ -179,10 +197,12 @@ def main():
             ev = events.get(r["event_id"])
             if ev is None or ev.get("direction") != src:
                 continue
-            for col in ("te_id", "te_subfamily", "te_family", "te_class", dist):
+            for col in ("te_id", "te_subfamily", "te_family", "te_class"):
                 ev[col] = r[col]
-            ev["chimera_type"] = ctype
             ev["direction"] = direction
+            retype(ev, ctype, exons)
+            # the splice site is in the same new exon as the TE, this far
+            ev["splice_site"], ev["splice_site_distance_bp"] = "near_te", r[dist]
             n += 1
         print(f"{n} {src} junctions typed {ctype} from a TE nearby ({path})")
     order = sorted(events, key=lambda e: (events[e]["sample"], e))

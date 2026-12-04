@@ -297,6 +297,7 @@ rule chimera_splice_junctions_counts:
         helper=f"{SCRIPTS_DIR}/chimera_exon_context.py",
         gz_io=f"{SCRIPTS_DIR}/gz_io.py",
         tables=chimera_splice_junctions_counts_input(),
+        exons="results/reference/exons.bed",
         **({"te_downstream": "results/chimera/splice_junctions/te_downstream_events.tsv.gz"}
            if SJ_TE_DOWNSTREAM_ENABLED else {}),
         **({"te_upstream": "results/chimera/splice_junctions/te_upstream_events.tsv.gz"}
@@ -332,7 +333,7 @@ rule chimera_splice_junctions_counts:
         "results/pipeline_info/logs/chimera_splice_junctions/counts.log",
     shell:
         "python3 {input.script} "
-        "--tables {input.tables} "
+        "--tables {input.tables} --exons {input.exons} "
         "--sample-names {params.sample_names} "
         "--out-events {output.events} "
         "--out-te-events {output.te_events} "
@@ -352,6 +353,7 @@ if WRITE_SPLICE_JUNCTIONS_GENE_TE_COUNTS:
             script=f"{SCRIPTS_DIR}/aggregate_chimera_splice_junctions_counts.py",
             # local modules the script imports -- editing them must re-run this
             assembly_aggregate=f"{SCRIPTS_DIR}/aggregate_chimera_assembly_counts.py",
+            helper=f"{SCRIPTS_DIR}/chimera_exon_context.py",
             gz_io=f"{SCRIPTS_DIR}/gz_io.py",
             junctions="results/chimera/splice_junctions/te-gene-junctions.tsv.gz",
             counts="results/chimera/splice_junctions/counts_matrix.tsv.gz",

@@ -86,12 +86,13 @@ fi
 python3 - "$T/cr.tsv.gz" <<'PY'
 import gzip, sys
 cols = ["event_id", "gene_id", "te_id", "te_subfamily", "te_family", "te_class",
-        "canonical", "chimera_type", "gene_te_distance", "n_samples", "total_reads"]
+        "canonical", "chimera_type", "chimera_status", "replaces_gene_exons",
+        "gene_te_distance", "n_samples", "total_reads"]
 rows = [
-    ["e_local", "GENE1", "TE_INTRON", "MTA", "ERVL-MaLR", "LTR", "yes", "te_initiated", "0", "2", "5"],
-    ["e_far",   "GENE1", "TE_FAR",    "L1Md", "L1", "LINE", "no", "te_initiated", "350000", "1", "1"],
-    ["e_trans", "GENE1", "TE_TRANS",  "L1Md", "L1", "LINE", "no", ".", "trans", "1", "1"],
-    ["e_old",   "GENE1", "TE_OLD",    "B1", "Alu", "SINE", "no", "te_exonized", ".", "1", "1"],
+    ["e_local", "GENE1", "TE_INTRON", "MTA", "ERVL-MaLR", "LTR", "yes", "te_initiated", "novel", "no", "0", "2", "5"],
+    ["e_far",   "GENE1", "TE_FAR",    "L1Md", "L1", "LINE", "no", "te_initiated", "novel", "no", "350000", "1", "1"],
+    ["e_trans", "GENE1", "TE_TRANS",  "L1Md", "L1", "LINE", "no", ".", ".", ".", "trans", "1", "1"],
+    ["e_old",   "GENE1", "TE_OLD",    "B1", "Alu", "SINE", "no", "te_exonized", "novel", "no", ".", "1", "1"],
 ]
 with gzip.open(sys.argv[1], "wt") as fh:
     fh.write("\t".join(cols) + "\n")
@@ -99,16 +100,17 @@ with gzip.open(sys.argv[1], "wt") as fh:
         fh.write("\t".join(r) + "\n")
 PY
 # merged SJ table: GENE1/TE_IN1 has ONLY an annotated splice -> a candidate
-# with status "annotated"; GENE1/TE_INTRON has a te_initiated call plus an
-# annotated splice with 5000 reads -> "novel+annotated", reads summed
+# with status "annotated"; GENE1/TE_INTRON has a novel te_initiated call plus
+# an annotated splice with 5000 reads -> two rows, each with its own reads
 python3 - "$T/sj_merged.tsv.gz" <<'PY'
 import gzip, sys
 cols = ["event_id", "gene_id", "te_id", "te_subfamily", "te_family", "te_class",
-        "canonical", "chimera_type", "n_samples", "total_reads"]
+        "canonical", "chimera_type", "chimera_status", "replaces_gene_exons",
+        "n_samples", "total_reads"]
 rows = [
-    ["s_annot_only", "GENE1", "TE_IN1", "MT2A", "ERVL", "LTR", "yes", "annotated_splice", "4", "5000"],
-    ["s_call", "GENE1", "TE_INTRON", "MTA", "ERVL-MaLR", "LTR", "yes", "te_initiated", "2", "7"],
-    ["s_annot", "GENE1", "TE_INTRON", "MTA", "ERVL-MaLR", "LTR", "yes", "annotated_splice", "4", "5000"],
+    ["s_annot_only", "GENE1", "TE_IN1", "MT2A", "ERVL", "LTR", "yes", "te_initiated", "annotated", "no", "4", "5000"],
+    ["s_call", "GENE1", "TE_INTRON", "MTA", "ERVL-MaLR", "LTR", "yes", "te_initiated", "novel", "no", "2", "7"],
+    ["s_annot", "GENE1", "TE_INTRON", "MTA", "ERVL-MaLR", "LTR", "yes", "te_initiated", "annotated", "no", "4", "5000"],
 ]
 with gzip.open(sys.argv[1], "wt") as fh:
     fh.write("\t".join(cols) + "\n")
@@ -145,27 +147,32 @@ check(last[:3] == ["chr1", "3000", "3500"],
       f"last_exons.bed must hold TX1's 3'-most exon as BED (0-based start); got {last[:6]}")
 
 sj = {r["intron_start"]: r for r in rows(f"{T}/sj.tsv")}
-check(sj["1201"]["chimera_type"] == "annotated_splice"
+check(sj["1201"]["chimera_status"] == "annotated"
       and sj["1201"]["gtf_annotated_intron"] == "yes",
-      f"annotated intron with a splice site in a TE must be annotated_splice; got "
-      f"{sj['1201']['chimera_type']!r}/{sj['1201'].get('gtf_annotated_intron')!r}")
-check(sj["2701"]["chimera_type"] == "te_initiated"
+      f"annotated intron with a splice site in a TE must be status annotated; got "
+      f"{sj['1201']['chimera_status']!r}/{sj['1201'].get('gtf_annotated_intron')!r}")
+check(sj["2701"]["chimera_type"] == "te_initiated" and sj["2701"]["chimera_status"] == "novel"
       and sj["2701"]["gtf_annotated_intron"] == "no",
-      f"novel TE->exon junction must stay te_initiated; got "
-      f"{sj['2701']['chimera_type']!r}/{sj['2701'].get('gtf_annotated_intron')!r}")
+      f"novel TE->exon junction must stay a novel te_initiated; got "
+      f"{sj['2701']['chimera_type']!r}/{sj['2701']['chimera_status']!r}/"
+      f"{sj['2701'].get('gtf_annotated_intron')!r}")
 
-asm = {r["transcript_id"]: r["chimera_type"] for r in rows(f"{T}/asm.tsv")}
-check(asm.get("A_utr") == "annotated_terminal_exon_embedded_te",
-      f"TE in the gene's annotated last exon must be annotated_terminal_exon_embedded_te, "
+asm = {r["transcript_id"]: r["chimera_type"] + ":" + r["chimera_status"]
+       for r in rows(f"{T}/asm.tsv")}
+check(asm.get("A_utr") == "te_terminated:annotated",
+      f"TE in the gene's annotated last exon must be an annotated te_terminated, "
       f"got {asm.get('A_utr')!r}")
-check(asm.get("A_novel") == "te_terminated",
-      f"novel TE last exon must stay te_terminated, got {asm.get('A_novel')!r}")
-check(asm.get("A_ext") == "annotated_exon_extended_into_te",
+check(asm.get("A_novel") == "te_terminated:novel",
+      f"novel TE last exon must stay a novel te_terminated, got {asm.get('A_novel')!r}")
+check(asm.get("A_ext") == "te_terminated:annotated",
       f"last exon entered at the annotated acceptor and extended past the annotated "
       f"end into a downstream TE is annotated splicing with a longer 3' end (guard 83), "
       f"got {asm.get('A_ext')!r}")
 
-cand = {(r["gene_id"], r["te_id"]): r for r in rows(f"{T}/cand.tsv.gz")}
+cand_rows = rows(f"{T}/cand.tsv.gz")
+# one row per shape; the novel row stands for the pair in the pair checks
+cand = {(r["gene_id"], r["te_id"]): r for r in cand_rows if r["chimera_status"] == "novel"}
+shape = {(r["gene_id"], r["te_id"], r["chimera_status"]): r for r in cand_rows}
 check(("GENE1", "TE_INTRON") in cand, "local chimeric-read event must make a candidate")
 check(("GENE1", "TE_FAR") not in cand,
       "event > max_gene_te_distance must NOT make a candidate")
@@ -175,22 +182,19 @@ check(("GENE1", "TE_OLD") in cand,
 check(cand.get(("GENE1", "TE_INTRON"), {}).get("te_gene_distance_bp") == "0",
       "te_gene_distance_bp must be 0 for a TE inside the gene (it replaces "
       "cr_gene_te_distance)")
-ia = cand.get(("GENE1", "TE_IN1"), {})
+ia = shape.get(("GENE1", "TE_IN1", "annotated"), {})
 check(ia.get("found_by") == "sj" and ia.get("chimera_status") == "annotated",
       f"a pair whose only call is annotated_splice is a known chimera: a "
       f"candidate with status 'annotated'; got found_by={ia.get('found_by')!r}, "
       f"chimera_status={ia.get('chimera_status')!r}")
-ti = cand.get(("GENE1", "TE_INTRON"), {})
-check(ti.get("found_by") == "cr+sj" and ti.get("sj_reads") == "5007"
-      and ti.get("sj_max_samples") == "4"
-      and ti.get("chimera_status") == "novel+annotated",
-      f"a pair with a novel and an annotated call sums both in its SJ columns "
-      f"and says so in chimera_status; got found_by={ti.get('found_by')!r}, "
-      f"sj_reads={ti.get('sj_reads')!r}, sj_max_samples="
-      f"{ti.get('sj_max_samples')!r}, chimera_status={ti.get('chimera_status')!r}")
-check("annotated_splice" in ti.get("sj_chimera_types", "")
-      and "te_initiated" in ti.get("sj_chimera_types", ""),
-      f"every type stays listed in sj_chimera_types; got {ti.get('sj_chimera_types')!r}")
+ti = shape.get(("GENE1", "TE_INTRON", "novel"), {})
+ta = shape.get(("GENE1", "TE_INTRON", "annotated"), {})
+check(ti.get("found_by") == "cr+sj" and ti.get("sj_reads") == "7"
+      and ta.get("found_by") == "sj" and ta.get("sj_reads") == "5000",
+      f"a novel and an annotated call of one pair are two rows, each with its "
+      f"own reads; got novel found_by={ti.get('found_by')!r} sj_reads="
+      f"{ti.get('sj_reads')!r}, annotated found_by={ta.get('found_by')!r} "
+      f"sj_reads={ta.get('sj_reads')!r}")
 log = open(f"{T}/ev.log").read()
 check("0 gene-TE pair(s) left out" in log,
       f"chimera_evidence.py must log pairs left out for having no typed call; log: {log!r}")

@@ -15,11 +15,9 @@ MT2/MERVL promoters are a large share of the real TE-initiated transcripts.
 Fixed classification (see classify_chimera_splice_junctions.py's module
 docstring for the full reasoning): decided from the junction's DIRECTION
 plus the gene's own annotated EXON STRUCTURE (exons.bed), not TE-vs-gene-
-span containment. chimera_type's vocabulary is unchanged
-(te_initiated/te_terminated/te_exonized, matching classify_chimera_assembly
-.py) so existing consumers of the column are not broken; the extra
-upstream-vs-internal distinction assembly does not make is reported in a
-new, separate te_initiated_detail column instead of being folded into
+span containment. Whether the TE takes the place of gene exons (an
+intronic promoter skipping the gene's first exon, a TE ending the
+transcript before the gene's last one) is replaces_gene_exons, not part of
 chimera_type.
 
 These tests run the real CLI end to end (small BED/SJ.out.tab fixtures),
@@ -60,7 +58,7 @@ def classify(tmp_path, genes, exons, te, sj):
 
 # --- "+" strand ---------------------------------------------------------
 
-def test_te_upstream_of_the_genes_own_first_exon_is_te_initiated_upstream(tmp_path):
+def test_te_into_the_genes_own_first_exon_keeps_the_gene_exons(tmp_path):
     """Classic case: TE sits before the gene's only/first exon and splices
     straight into it -- donor in TE, acceptor at the gene's own most-5'
     annotated exon, nothing else annotated further upstream."""
@@ -75,10 +73,10 @@ def test_te_upstream_of_the_genes_own_first_exon_is_te_initiated_upstream(tmp_pa
     r = rows[0]
     assert r["direction"] == "te_to_gene"
     assert r["chimera_type"] == "te_initiated"
-    assert r["te_initiated_detail"] == "upstream"
+    assert r["replaces_gene_exons"] == "no"
 
 
-def test_intronic_te_promoter_skipping_an_earlier_exon_is_te_initiated_internal(tmp_path):
+def test_intronic_te_promoter_skipping_an_earlier_exon_replaces_gene_exons(tmp_path):
     """The bug's exact repro shape: TE sits inside an intron and splices
     into a downstream (non-first) exon, skipping the gene's actual first
     exon. Old logic: te_exonized (TE coordinates fall inside the gene
@@ -94,7 +92,7 @@ def test_intronic_te_promoter_skipping_an_earlier_exon_is_te_initiated_internal(
     r = rows[0]
     assert r["direction"] == "te_to_gene"
     assert r["chimera_type"] == "te_initiated"
-    assert r["te_initiated_detail"] == "internal"
+    assert r["replaces_gene_exons"] == "yes"
 
 
 def test_one_junction_into_a_te_is_terminated_even_if_the_gene_continues(tmp_path):
@@ -111,6 +109,7 @@ def test_one_junction_into_a_te_is_terminated_even_if_the_gene_continues(tmp_pat
     )
     assert len(rows) == 1
     assert rows[0]["chimera_type"] == "te_terminated"
+    assert rows[0]["replaces_gene_exons"] == "yes", "the gene's last exon is skipped"
 
 
 def test_te_exonized_from_both_junctions_of_the_te_exon(tmp_path):
@@ -125,7 +124,7 @@ def test_te_exonized_from_both_junctions_of_the_te_exon(tmp_path):
     )
     assert [r["direction"] for r in rows] == ["gene_to_te", "te_to_gene"]
     assert [r["chimera_type"] for r in rows] == ["te_exonized", "te_exonized"]
-    assert [r["te_initiated_detail"] for r in rows] == [".", "."]
+    assert [r["replaces_gene_exons"] for r in rows] == ["no", "no"]
 
 
 def test_te_terminated_when_nothing_annotated_follows_the_te(tmp_path):
@@ -142,7 +141,7 @@ def test_te_terminated_when_nothing_annotated_follows_the_te(tmp_path):
     r = rows[0]
     assert r["direction"] == "gene_to_te"
     assert r["chimera_type"] == "te_terminated"
-    assert r["te_initiated_detail"] == "."
+    assert r["replaces_gene_exons"] == "no"
 
 
 # --- "-" strand (transcript order runs high -> low genomic coordinate) --
@@ -159,7 +158,7 @@ def test_te_upstream_minus_strand(tmp_path):
     r = rows[0]
     assert r["direction"] == "te_to_gene"
     assert r["chimera_type"] == "te_initiated"
-    assert r["te_initiated_detail"] == "upstream"
+    assert r["replaces_gene_exons"] == "no"
 
 
 def test_intronic_te_promoter_minus_strand(tmp_path):
@@ -177,7 +176,7 @@ def test_intronic_te_promoter_minus_strand(tmp_path):
     r = rows[0]
     assert r["direction"] == "te_to_gene"
     assert r["chimera_type"] == "te_initiated"
-    assert r["te_initiated_detail"] == "internal"
+    assert r["replaces_gene_exons"] == "yes"
 
 
 def test_te_exonized_minus_strand(tmp_path):
@@ -221,14 +220,14 @@ def test_te_terminated_minus_strand(tmp_path):
     r = rows[0]
     assert r["direction"] == "gene_to_te"
     assert r["chimera_type"] == "te_terminated"
-    assert r["te_initiated_detail"] == "."
+    assert r["replaces_gene_exons"] == "no"
 
 
 def test_chimera_type_vocabulary_matches_the_assembly_screen(tmp_path):
     """No new values leak into chimera_type itself -- cross-screen "TE
     type" comparisons in the report only make sense if both screens draw
-    from the same label set. The extra upstream/internal distinction lives
-    in te_initiated_detail instead."""
+    from the same label set. Whether gene exons are skipped lives in
+    replaces_gene_exons instead."""
     rows = classify(
         tmp_path,
         genes="chr1\t1999\t6000\tAbc\t.\t+\n",

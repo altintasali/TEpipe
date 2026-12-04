@@ -18,10 +18,10 @@ for s in s1 s2; do
   printf 'metric\tvalue\nchimera_type_te_initiated\t10\nchimera_type_te_exonized\t4\nchimera_type_te_terminated\t2\n' \
     | gzip -c > "$T/tt/${s}_qc.tsv.gz"
 done
-{ printf 'transcript_id\tte_id\tmatched_gene_id\tstrand_match\tchimera_type\n'
-  printf 'T1\tTE_A\tG1\tyes\tte_initiated\n'
-  printf 'T2\tTE_B\tG2\tno\tte_exonized\n'
-  printf 'T3\tTE_C\t.\tyes\tte_initiated_intergenic\n'
+{ printf 'transcript_id\tte_id\tmatched_gene_id\tstrand_match\tchimera_type\tchimera_status\n'
+  printf 'T1\tTE_A\tG1\tyes\tte_initiated\tnovel\n'
+  printf 'T2\tTE_B\tG2\tno\tte_exonized\tnovel\n'
+  printf 'T3\tTE_C\t.\tyes\tte_initiated\tnovel\n'
 } | gzip -c > "$T/tt/cands.tsv.gz"
 
 if ! python3 workflow/scripts/chimera_chimeric_reads_te_type_mqc.py \

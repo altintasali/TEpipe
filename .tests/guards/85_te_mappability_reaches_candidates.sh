@@ -71,7 +71,7 @@ if ! python3 workflow/scripts/chimera_te_mappability.py score --regions "$T/reg.
 fi
 
 # evidence + table: G1/TE_L has a CR call; G2/TE_Z has no mappability row
-printf 'event_id\tgene_id\tte_id\tchimera_type\tn_samples\ttotal_reads\nc1\tG1\tTE_L\tte_initiated\t1\t2\nc2\tG2\tTE_Z\tte_initiated\t1\t2\n' \
+printf 'event_id\tgene_id\tte_id\tchimera_type\tchimera_status\treplaces_gene_exons\tn_samples\ttotal_reads\nc1\tG1\tTE_L\tte_initiated\tnovel\tno\t1\t2\nc2\tG2\tTE_Z\tte_initiated\tnovel\tno\t1\t2\n' \
   | gzip -c > "$T/cr_calls.tsv.gz"
 python3 workflow/scripts/chimera_evidence.py --junction "$T/cr_calls.tsv.gz" \
     --te-mappability "$T/map.tsv.gz" --out "$T/cand.tsv.gz" > "$T/ev.log" 2>&1 \
@@ -125,9 +125,9 @@ off = rows(f"{T}/cand_off.tsv.gz")
 check(all(r["te_mappability"] == "." for r in off), "without --te-mappability the columns are '.'")
 
 d = json.load(open(f"{T}/table.json"))
-check(d["data"].get("G1 | TE_L", {}).get("TE mappability") == 0.75,
+check(d["data"].get("G1 | TE_L | initiated", {}).get("TE mappability") == 0.75,
       f"Candidates table must show TE mappability; got {d['data'].get('G1 | TE_L')}")
-check("TE mappability" not in d["data"].get("G2 | TE_Z", {}),
+check("TE mappability" not in d["data"].get("G2 | TE_Z | initiated", {}),
       "no measurement -> blank cell, not 0")
 sys.exit(0 if ok else 1)
 PY

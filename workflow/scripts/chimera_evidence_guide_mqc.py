@@ -199,10 +199,13 @@ def signals(sj_require_canonical, star_two_pass=None):
             "not_validated",
         ),
         (
-            "Status (novel / annotated / antisense)",
+            "Type, Status, Replaces exons",
             "All three screens",
-            "Which kinds of chimera support the pair "
-            "(<code>chimera_status</code> / Status), \"+\"-joined: "
+            "Each row is one chimera shape: the TE's role "
+            "(<code>chimera_type</code>: te_initiated, te_exonized, "
+            "te_terminated), whether the TE takes the place of gene exons "
+            "(<code>replaces_gene_exons</code>) and the kind "
+            "(<code>chimera_status</code>): "
             "<b>novel</b> (a new TE-initiated, TE-terminated or TE-exonized "
             "transcript), <b>annotated</b> (a TE-driven transcript the "
             "reference annotation already has: a TE promoter, a TE in a "
@@ -215,9 +218,9 @@ def signals(sj_require_canonical, star_two_pass=None):
             "strand from the splice motif, so they call antisense on any "
             "library; the chimeric-reads screen uses the read strand and "
             "can only call antisense with a stranded library, so on "
-            "unstranded data some of its novel calls may be antisense. A "
-            "pair with several kinds sums their reads in its per-screen "
-            "columns.",
+            "unstranded data some of its novel calls may be antisense. Two "
+            "shapes of one gene-TE pair are separate rows with their own "
+            "reads.",
             "mixed",
         ),
         (
@@ -268,11 +271,9 @@ def signals(sj_require_canonical, star_two_pass=None):
             "A consistency check on the assembly call rather than "
             "independent support. A transcript on the gene's opposite "
             "strand is antisense transcription through that gene, not a "
-            "chimera of it: all three screens now type such calls "
-            "<code>antisense_to_gene</code> (the chimeric-reads screen "
-            "only with a stranded library) instead of "
-            "<code>te_initiated</code>/<code>te_terminated</code>/"
-            "<code>te_exonized</code>.",
+            "chimera of it: all three screens report such calls with "
+            "<code>chimera_status</code> antisense (the chimeric-reads "
+            "screen only with a stranded library).",
             "mixed",
         ),
         (

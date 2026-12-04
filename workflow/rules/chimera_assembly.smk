@@ -20,7 +20,7 @@
 #   stringtie_merge           cross-sample structural union
 #   stringtie_requantify       per-sample re-quantification (-e -B) for TPM
 #   chimera_assembly_classify  structural classification (te_initiated/
-#                               te_exonized/te_terminated/unspliced_te_only)
+#                               te_exonized/te_terminated/te_only)
 #   chimera_assembly_quantify  candidate x sample TPM matrix
 #   chimera_assembly_cross_evidence  cross-check against chimera_chimeric_reads's calls
 #
@@ -383,13 +383,13 @@ if WRITE_GENE_TE_CHIMERA_COUNTS:
 
     rule chimera_assembly_aggregate_counts:
         # Sums the transcript_id x sample counts matrix down to one row per
-        # (matched_gene_id, te_id, chimera_type) -- the grain DESeq2/edgeR
+        # chimera shape (gene, TE, type, status, replaces_gene_exons) -- the grain DESeq2/edgeR
         # should test at, not raw MSTRG transcript_id (too fragmented -- see
         # classify_chimera_assembly.py) and not (gene, te) alone (a pair can
         # carry mechanistically distinct te_initiated/te_terminated/
         # te_exonized isoforms that pooling would cancel out or mask). Rows
-        # with matched_gene_id=="." or te_id=="." (te_initiated_intergenic,
-        # unspliced_te_only) are excluded, same filter chimera_evidence.py
+        # with matched_gene_id=="." or te_id=="." (te_initiated with no
+        # gene, te_only) are excluded, same filter chimera_evidence.py
         # uses. See aggregate_chimera_assembly_counts.py's docstring.
         input:
             # Declared so that EDITING the script re-runs the rule.
@@ -398,6 +398,7 @@ if WRITE_GENE_TE_CHIMERA_COUNTS:
             # script leaves stale outputs in place silently.
             script=f"{SCRIPTS_DIR}/aggregate_chimera_assembly_counts.py",
             # local modules the script imports -- editing them must re-run this
+            helper=f"{SCRIPTS_DIR}/chimera_exon_context.py",
             gz_io=f"{SCRIPTS_DIR}/gz_io.py",
             candidates="results/chimera/assembly/transcripts.tsv.gz",
             counts="results/chimera/assembly/counts_matrix.tsv.gz",
@@ -474,6 +475,7 @@ rule chimera_assembly_summary_mqc:
         # script leaves stale outputs in place silently.
         script=f"{SCRIPTS_DIR}/chimera_assembly_summary_mqc.py",
         # local modules the script imports -- editing them must re-run this
+        helper=f"{SCRIPTS_DIR}/chimera_exon_context.py",
         gz_io=f"{SCRIPTS_DIR}/gz_io.py",
         candidates=_chimera_assembly_summary_input(),
     output:
@@ -511,6 +513,7 @@ if WRITE_IGV_BED_ASSEMBLY:
             # script leaves stale outputs in place silently.
             script=f"{SCRIPTS_DIR}/chimera_assembly_to_igv_bed.py",
             # local modules the script imports -- editing them must re-run this
+            helper=f"{SCRIPTS_DIR}/chimera_exon_context.py",
             gz_io=f"{SCRIPTS_DIR}/gz_io.py",
             candidates=_chimera_assembly_summary_input(),
         output:

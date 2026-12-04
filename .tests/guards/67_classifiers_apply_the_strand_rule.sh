@@ -114,11 +114,11 @@ for lib in ("no", "reverse"):
           f"SJ[{lib}] SJ.out.tab strand is the transcript strand for ANY library "
           f"(it used to be flipped for reverse); got transcript_strand="
           f"{plus['transcript_strand']!r}, gene_strand_match={plus['gene_strand_match']!r}")
-    check(minus["chimera_type"] == "antisense_to_gene",
+    check(minus["chimera_status"] == "antisense",
           f"SJ[{lib}] junction on the gene's opposite strand must be antisense_to_gene, "
-          f"got {minus['chimera_type']!r}")
-    check(minus["te_initiated_detail"] == ".",
-          f"SJ[{lib}] antisense_to_gene carries no initiated detail, got {minus['te_initiated_detail']!r}")
+          f"got {minus['chimera_status']!r}")
+    check(minus["replaces_gene_exons"] == ".",
+          f"SJ[{lib}] an antisense call replaces no gene exons, got {minus['replaces_gene_exons']!r}")
     check(ovl["gene_id"] == "GENE_P" and ovl["chimera_type"] == "te_initiated",
           f"SJ[{lib}] overlapping genes: the + junction must pick the + gene GENE_P "
           f"(not first-sorted GENE_M) and stay te_initiated; got "
@@ -141,9 +141,9 @@ check(trans["gene_te_distance"] == "trans" and trans["chimera_type"] == ".",
       f"CR trans event: distance 'trans', type '.'; got "
       f"{trans['gene_te_distance']!r}/{trans['chimera_type']!r}")
 local, _ = cr("reverse")
-check(local["chimera_type"] == "antisense_to_gene",
+check(local["chimera_status"] == "antisense",
       f"CR[reverse] same reads on a reverse library are the gene's opposite strand "
-      f"-> antisense_to_gene, got {local['chimera_type']!r}")
+      f"-> antisense, got {local['chimera_status']!r}")
 local, _ = cr("no")
 check(local["chimera_type"] == "te_initiated" and local["gene_strand_match"] == "NA",
       f"CR[unstranded] strand unknown -> type unchanged, match NA; got "
@@ -151,9 +151,9 @@ check(local["chimera_type"] == "te_initiated" and local["gene_strand_match"] == 
 
 # ---- assembly
 r = {x["transcript_id"]: x for x in rows(f"{T}/asm.tsv")}
-check("A_anti" in r and r["A_anti"]["chimera_type"] == "antisense_to_gene",
+check("A_anti" in r and r["A_anti"]["chimera_status"] == "antisense",
       f"assembly '-' transcript onto a '+' gene must be antisense_to_gene, got "
-      f"{r.get('A_anti', {}).get('chimera_type')!r}")
+      f"{r.get('A_anti', {}).get('chimera_status')!r}")
 check("A_ovl" in r and r["A_ovl"]["matched_gene_id"] == "GENE_P"
       and r["A_ovl"]["chimera_type"] == "te_initiated"
       and r["A_ovl"]["strand_match"] == "yes",

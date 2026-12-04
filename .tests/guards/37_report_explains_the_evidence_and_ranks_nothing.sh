@@ -70,7 +70,7 @@ for gone in ("chance rate", "6.7%", "10.2%", "19,503", "mouse run",
 # motif, SJ motif, Assembly strand, Replicated, TElocal reads; Read depth last since
 # it spans both CR/SJ and is not evidence at all).
 order_labels = ["TE orientation", "TE mappability", "Screens / Found by",
-                "Status (novel / annotated / antisense)", "CR motif",
+                "Type, Status, Replaces exons", "CR motif",
                 "CR max anchor", "SJ motif",
                 "SJ unique fraction / overhang",
                 "Assembly strand", "Assembly last-exon TE distance",

@@ -8,13 +8,17 @@ locus) and the assembly screen is TRANSCRIPT-keyed (one row per assembled
 transcript) -- so neither table can be read as "the candidate list", and a
 user comparing them by eye is doing a join by hand.
 
-The one key both screens genuinely share is the **(gene_id, te_id) pair**,
-where te_id is the individual TE insertion (transcript_id, e.g. L1PA2_dup1)
-rather than the subfamily.  That is what this collapses to: one row per
-gene-TE pair, with the per-screen detail aggregated into it.  It is a
-strictly coarser view than either source table -- to see the individual
-breakpoints or transcripts behind a row, go back to
-te-gene-chimeras.tsv.gz / candidates.tsv.gz using the same pair.
+The key every screen shares is the chimera's SHAPE: (gene_id, te_id,
+chimera_type, chimera_status, replaces_gene_exons), where te_id is the
+individual TE insertion (e.g. L1PA2_dup1) rather than the subfamily, and the
+other three are the reported classification every screen writes
+(chimera_exon_context.py). That is what this collapses to: one row per
+shape, with the per-screen detail aggregated into it. Two shapes of one
+gene-TE pair -- a TE promoter that keeps the gene's first exon and one that
+skips it, or a novel and an annotated junction -- are different transcripts
+and get separate rows. It is a strictly coarser view than any source table
+-- to see the individual breakpoints or transcripts behind a row, go back to
+the screens' event tables with the same key.
 
 This table reports evidence and does not remove any pair. It sorts them by
 one score, which does not decide which pairs are real:
@@ -181,23 +185,25 @@ The chimeric-reads counterpart, from the pair's CR chimera calls only:
                        classify_chimera_chimeric_reads.py)
 
 Every typed gene-TE chimera counts: a screen counts toward found_by /
-n_screens when it called the pair any type in CHIMERA_CALL_TYPES
-(chimera_exon_context.py), in three kinds -- novel (te_initiated /
-te_terminated / te_exonized), annotated (a TE-driven transcript the
-reference annotation already has: annotated_promoter_embedded_te /
-annotated_terminal_exon_embedded_te / annotated_splice) and antisense
-(antisense_to_gene: the TE joined to the gene's exon on the opposite
-strand). A pair with no typed call at all (untyped chimeric-read events) is
-left out of this file (logged), like far chimeric-read pairs.
+n_screens for a row when one of its events has that shape. Events with no
+chimera_type (untyped chimeric-read events) are left out of this file
+(logged), like far chimeric-read pairs.
 
-  chimera_status   which kinds support the pair, "+"-joined in the fixed
-                   order novel, annotated, antisense (e.g. "novel",
-                   "annotated", "novel+annotated"). Known and antisense
-                   chimeras stay findable without being mistaken for new
-                   ones. The per-screen columns sum every kind, so for a
-                   mixed pair this says which kinds the reads came from.
-                   The chimeric-reads screen can only call antisense with a
-                   stranded library.
+  chimera_type         te_initiated / te_exonized / te_terminated
+  chimera_status       novel / annotated (the reference already has this
+                       TE-containing structure) / antisense (the transcript
+                       runs opposite the gene). Known and antisense chimeras
+                       stay findable without being mistaken for new ones;
+                       the chimeric-reads screen can only call antisense
+                       with a stranded library.
+  replaces_gene_exons  yes: the TE takes the place of gene exons; no: every
+                       gene exon on that side is kept; "." for antisense
+  splice_site          where the splice joining the TE side to the gene
+                       lies: in_te, near_te (the splice-junction screen's
+                       near-TE routes) or both, comma-joined; "." when only
+                       the assembly screen found the row
+  splice_site_distance_bp  the smallest distance from that splice site to
+                       the TE (0 = in the TE)
 
 TElocal expression of the TE locus (telocal_expressed) IS counted, but its
 standing is not validated, not confirmed. An early project measurement
@@ -220,7 +226,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from chimera_exon_context import CALL_KINDS, CHIMERA_CALL_TYPES, call_kind
+from chimera_exon_context import CALL_KINDS
 from gz_io import open_read, open_write
 
 
@@ -288,21 +294,23 @@ def te_vs_gene(gene, te, gene_exons):
 
 
 OUT_COLUMNS = [
-    "gene_id", "te_id", "te_subfamily", "te_family", "te_class",
+    "gene_id", "te_id", "chimera_type", "chimera_status", "replaces_gene_exons",
+    "splice_site", "splice_site_distance_bp",
+    "te_subfamily", "te_family", "te_class",
     "te_position", "te_gene_distance_bp", "te_orientation",
     "te_mappability", "te_mappability_bin",
-    "found_by", "n_screens", "chimera_status",
+    "found_by", "n_screens",
     "evidence_score",
     "screen_evidence", "n_screen_evidence",
     "corroboration", "n_corroboration",
     "cr_events", "cr_reads", "cr_max_samples",
-    "cr_canonical", "cr_chimera_types", "cr_max_anchor",
+    "cr_canonical", "cr_max_anchor",
     "telocal_active", "telocal_count", "telocal_locus",
-    "assembly_transcripts", "assembly_chimera_types",
+    "assembly_transcripts",
     "assembly_strand_match", "assembly_te_acceptor_distance_bp",
     "assembly_transcript_ids",
     "sj_events", "sj_reads", "sj_max_samples",
-    "sj_canonical", "sj_chimera_types",
+    "sj_canonical",
     "sj_unique_fraction", "sj_max_overhang",
 ]
 
@@ -311,16 +319,37 @@ def _blank():
     return {
         "te_subfamily": ".", "te_family": ".", "te_class": ".",
         "cr_events": 0, "cr_reads": 0, "cr_max_samples": 0,
-        "cr_canonical": "no", "junction_types": set(), "cr_max_anchor": None,
+        "cr_canonical": "no", "cr_max_anchor": None,
         "telocal_active": ".", "telocal_count": 0, "telocal_locus": ".",
-        "assembly_transcripts": 0, "assembly_types": set(),
+        "assembly_transcripts": 0,
         "assembly_strand_match": ".", "assembly_tids": [],
         "assembly_acceptor_distance": None,
         "sj_events": 0, "sj_reads": 0, "sj_max_samples": 0,
-        "sj_canonical": "no", "sj_types": set(),
-        "kinds": set(),
+        "sj_canonical": "no",
+        "splice_sites": set(), "splice_distance": None,
         "sj_multi_reads": 0, "sj_max_overhang": 0,
     }
+
+
+CALL_TYPES = ("te_initiated", "te_exonized", "te_terminated")
+
+
+def shape_key(gene, te, r):
+    """The row's key, or None for an event that is not a typed gene-TE
+    chimera call."""
+    ctype, status = r.get("chimera_type", "."), r.get("chimera_status", ".")
+    if ctype not in CALL_TYPES or status not in CALL_KINDS:
+        return None
+    return (gene, te, ctype, status, r.get("replaces_gene_exons", "."))
+
+
+def note_splice_site(p, r):
+    site = r.get("splice_site", ".")
+    if site in (".", ""):
+        return
+    p["splice_sites"].add(site)
+    d = _int(r.get("splice_site_distance_bp"))
+    p["splice_distance"] = d if p["splice_distance"] is None else min(p["splice_distance"], d)
 
 
 def main():
@@ -357,6 +386,7 @@ def main():
             te_map[r["te_id"]] = (r["te_mappability"], r["te_mappability_bin"])
 
     pairs = {}
+    seen = set()
 
     n_cr_far = 0
     for r in load(args.junction):
@@ -372,20 +402,19 @@ def main():
                                and _int(dist) > args.cr_max_distance):
             n_cr_far += 1
             continue
-        p = pairs.setdefault((gene, te), _blank())
+        seen.add((gene, te))
+        # Every typed chimera (novel, annotated, antisense) counts as this
+        # screen's evidence for its shape; an untyped event adds nothing.
+        key = shape_key(gene, te, r)
+        if key is None:
+            continue
+        p = pairs.setdefault(key, _blank())
         # Annotation is per-insertion, so every row for a pair agrees; take
         # the first non-"." rather than overwriting with a later "."
         for col in ("te_subfamily", "te_family", "te_class"):
             if p[col] == "." and r.get(col, ".") != ".":
                 p[col] = r[col]
-        ctype = r.get("chimera_type", ".")
-        if ctype != ".":
-            p["junction_types"].add(ctype)
-        # Every typed chimera (novel, annotated, antisense) counts as this
-        # screen's evidence for the pair; an untyped event adds nothing.
-        if ctype not in CHIMERA_CALL_TYPES:
-            continue
-        p["kinds"].add(call_kind(ctype))
+        note_splice_site(p, r)
         p["cr_events"] += 1
         p["cr_reads"] += _int(r.get("total_reads"))
         p["cr_max_samples"] = max(
@@ -432,17 +461,14 @@ def main():
             gene, te = r.get("matched_gene_id", "."), r.get("te_id", ".")
             if gene in (".", "") or te in (".", ""):
                 continue
-            p = pairs.setdefault((gene, te), _blank())
+            seen.add((gene, te))
+            key = shape_key(gene, te, r)
+            if key is None:  # untyped: not counted (see CR above)
+                continue
+            p = pairs.setdefault(key, _blank())
             for col in ("te_subfamily", "te_family", "te_class"):
                 if p[col] == "." and r.get(col, ".") != ".":
                     p[col] = r[col]
-            ctype = r.get("chimera_type", ".")
-            if ctype != ".":
-                p["assembly_types"].add(ctype)
-            # untyped: listed, not counted (see CR above)
-            if ctype not in CHIMERA_CALL_TYPES:
-                continue
-            p["kinds"].add(call_kind(ctype))
             p["assembly_transcripts"] += 1
             if r.get("strand_match") == "yes":
                 p["assembly_strand_match"] = "yes"
@@ -460,18 +486,17 @@ def main():
             gene, te = r.get("gene_id", "."), r.get("te_id", ".")
             if gene in (".", "") or te in (".", ""):
                 continue
-            p = pairs.setdefault((gene, te), _blank())
+            seen.add((gene, te))
+            # untyped: not counted (see CR above). An annotated splice into
+            # a TE-derived exon counts, with chimera_status annotated
+            key = shape_key(gene, te, r)
+            if key is None:
+                continue
+            p = pairs.setdefault(key, _blank())
             for col in ("te_subfamily", "te_family", "te_class"):
                 if p[col] == "." and r.get(col, ".") != ".":
                     p[col] = r[col]
-            ctype = r.get("chimera_type", ".")
-            if ctype != ".":
-                p["sj_types"].add(ctype)
-            # untyped: listed, not counted (see CR above). An annotated
-            # splice into a TE-derived exon counts, as kind "annotated"
-            if ctype not in CHIMERA_CALL_TYPES:
-                continue
-            p["kinds"].add(call_kind(ctype))
+            note_splice_site(p, r)
             p["sj_events"] += 1
             p["sj_reads"] += _int(r.get("total_reads"))
             # mapping quality, from the calls only: multi-mapping reads
@@ -492,17 +517,17 @@ def main():
     # no screen calls a chimera is not a candidate at all.
     kept = {k: p for k, p in pairs.items()
             if p["cr_events"] or p["assembly_transcripts"] or p["sj_events"]}
-    n_no_call = len(pairs) - len(kept)
+    n_no_call = len(seen - {k[:2] for k in kept})
 
     gene_loci, te_loci, gene_exons = {}, {}, {}
     if args.genes and args.exons and args.te:
-        gene_ids = {g for g, _ in kept}
+        gene_ids = {k[0] for k in kept}
         gene_loci = load_bed_loci(args.genes, gene_ids)
         gene_exons = load_gene_exons(args.exons, gene_ids)
-        te_loci = load_bed_loci(args.te, {t for _, t in kept})
+        te_loci = load_bed_loci(args.te, {k[1] for k in kept})
 
     rows = []
-    for (gene, te), p in kept.items():
+    for (gene, te, ctype, status, replaces), p in kept.items():
         if gene in gene_loci and te in te_loci:
             te_position, te_dist, te_orientation = te_vs_gene(
                 gene_loci[gene], te_loci[te], gene_exons.get(gene, ()))
@@ -575,6 +600,11 @@ def main():
 
         rows.append({
             "gene_id": gene, "te_id": te,
+            "chimera_type": ctype, "chimera_status": status,
+            "replaces_gene_exons": replaces,
+            "splice_site": ",".join(sorted(p["splice_sites"])) or ".",
+            "splice_site_distance_bp": ("." if p["splice_distance"] is None
+                                        else p["splice_distance"]),
             "te_subfamily": p["te_subfamily"], "te_family": p["te_family"],
             "te_class": p["te_class"],
             "te_position": te_position,
@@ -584,7 +614,6 @@ def main():
             "te_mappability_bin": te_map.get(te, (".", "."))[1],
             "found_by": found_by,
             "n_screens": n_screens,
-            "chimera_status": "+".join(k for k in CALL_KINDS if k in p["kinds"]),
             "evidence_score": round(score, 2),
             "screen_evidence": ",".join(screen_evidence) or ".",
             "n_screen_evidence": len(screen_evidence),
@@ -594,7 +623,6 @@ def main():
             "cr_reads": p["cr_reads"],
             "cr_max_samples": p["cr_max_samples"],
             "cr_canonical": p["cr_canonical"],
-            "cr_chimera_types": ",".join(sorted(p["junction_types"])) or ".",
             "cr_max_anchor": (p["cr_max_anchor"]
                               if p["cr_max_anchor"] is not None else "."),
             "telocal_active": p["telocal_active"],
@@ -605,7 +633,6 @@ def main():
                               else p["telocal_count"]),
             "telocal_locus": p["telocal_locus"],
             "assembly_transcripts": p["assembly_transcripts"],
-            "assembly_chimera_types": ",".join(sorted(p["assembly_types"])) or ".",
             "assembly_strand_match": p["assembly_strand_match"],
             "assembly_te_acceptor_distance_bp": (
                 "." if p["assembly_acceptor_distance"] is None
@@ -615,7 +642,6 @@ def main():
             "sj_reads": p["sj_reads"],
             "sj_max_samples": p["sj_max_samples"],
             "sj_canonical": p["sj_canonical"],
-            "sj_chimera_types": ",".join(sorted(p["sj_types"])) or ".",
             "sj_unique_fraction": (
                 f"{p['sj_reads'] / (p['sj_reads'] + p['sj_multi_reads']):.3f}"
                 if p["sj_reads"] + p["sj_multi_reads"] > 0 else "."),
@@ -639,13 +665,14 @@ def main():
         if len(rs) < 2 or any(d == "." for d in dists):
             continue
         nearest = min(dists)
-        drop.update((r["gene_id"], te) for r in rs
+        drop.update(id(r) for r in rs
                     if r["found_by"] == "assembly" and r["te_gene_distance_bp"] > nearest)
-    rows = [r for r in rows if (r["gene_id"], r["te_id"]) not in drop]
+    rows = [r for r in rows if id(r) not in drop]
 
     # Highest evidence_score first; gene/te break ties so two runs of the
     # same data produce byte-identical files.
-    rows.sort(key=lambda r: (-r["evidence_score"], r["gene_id"], r["te_id"]))
+    rows.sort(key=lambda r: (-r["evidence_score"], r["gene_id"], r["te_id"],
+                             r["chimera_type"], r["chimera_status"], r["replaces_gene_exons"]))
 
     os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
     with open_write(args.out) as fh:
@@ -661,14 +688,14 @@ def main():
     summary = ", ".join(
         f"{flag}: {n}" for flag, n in sorted(composition.items())
     )
-    print(f"chimera evidence: {len(rows)} gene-TE pairs ({summary or 'no evidence flags'}) "
+    print(f"chimera evidence: {len(rows)} gene-TE chimera shapes ({summary or 'no evidence flags'}) "
           f"-> {args.out}")
     print(f"chimera evidence: {n_cr_far} chimeric-read event(s) skipped as "
           f"trans or > {args.cr_max_distance:,} bp from their gene "
           f"(chimera.chimeric_reads.max_gene_te_distance)")
     print(f"chimera evidence: {n_no_call} gene-TE pair(s) left out -- no "
           f"screen made a typed chimera call for them")
-    print(f"chimera evidence: {len(drop)} assembly-only pair(s) left out -- the "
+    print(f"chimera evidence: {len(drop)} assembly-only row(s) left out -- the "
           f"same TE copy is assembled with a nearer gene")
 
 

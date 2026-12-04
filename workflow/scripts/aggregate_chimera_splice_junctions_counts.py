@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Sum results/chimera/splice_junctions/counts_matrix.tsv.gz (event_id x
 sample, STAR's unique_reads per junction, see
-chimera_splice_junctions_counts.py) down to one row per (gene_id, te_id,
-chimera_type) -- the same grain and the same row key as the assembly
+chimera_splice_junctions_counts.py) down to one row per chimera shape
+(gene_id, te_id, chimera_type, chimera_status, replaces_gene_exons) -- the
+same grain and the same row key as the assembly
 screen's gene_te_chimera_counts_matrix.tsv.gz
 (aggregate_chimera_assembly_counts.py, whose docstring explains why this
 grain), so a hit from one matrix can be looked up in the other.
@@ -14,19 +15,20 @@ reads.
 Caveat: a read crossing two gene-TE junctions of the same pair (gene exon
 -> TE exon -> gene exon, i.e. te_exonized) is counted once per junction.
 
-Junction events whose gene_id, te_id or chimera_type is "." are left out,
-same as the assembly aggregation.
+Junction events with no gene, TE or chimera type are left out, same as the
+assembly aggregation.
 
 Two outputs share the gene_te_chimera_id row key:
 
   --out-counts (gene_te_chimera_id x sample, DESeq2/edgeR-ready):
-    gene_te_chimera_id   f"{gene_id}:{te_id}:{chimera_type}"
+    gene_te_chimera_id   chimera_exon_context.chimera_id, as for assembly
     {sample columns}     summed unique junction reads, one column per
                          sample, in counts_matrix.tsv.gz's own header order.
 
   --out-annotation (one row per gene_te_chimera_id):
     gene_te_chimera_id, gene_id, gene_symbol, gene_locus, te_id, te_locus,
-    te_subfamily, te_family, te_class, chimera_type, n_junctions,
+    te_subfamily, te_family, te_class, chimera_type, chimera_status,
+    replaces_gene_exons, n_junctions,
     sj_event_ids.
 
 Usage:
@@ -44,13 +46,14 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from aggregate_chimera_assembly_counts import load_bed_loci, load_gene_symbols
+from aggregate_chimera_assembly_counts import CALL_TYPES, load_bed_loci, load_gene_symbols
+from chimera_exon_context import CALL_KINDS, chimera_id
 from gz_io import open_read, open_write
 
 
 def load_junction_groups(path):
-    """{event_id: None or (gene, te, chimera_type, te_subfamily, te_family,
-    te_class)} -- None for events that are not typed gene-TE junctions.
+    """{event_id: None or (gene, te, chimera_type, chimera_status,
+    replaces_gene_exons, te_subfamily, te_family, te_class)} -- None for events that are not typed gene-TE junctions.
     Every event_id is a key, so an id in the counts matrix but not here
     means the two inputs are out of sync."""
     groups = {}
@@ -65,11 +68,13 @@ def load_junction_groups(path):
             gene = cols[idx["gene_id"]]
             te = cols[idx["te_id"]]
             ctype = cols[idx["chimera_type"]]
-            if gene in (".", "") or te in (".", "") or ctype in (".", ""):
+            status = cols[idx["chimera_status"]]
+            if (gene in (".", "") or te in (".", "") or ctype not in CALL_TYPES
+                    or status not in CALL_KINDS):
                 groups[eid] = None
             else:
                 groups[eid] = (
-                    gene, te, ctype,
+                    gene, te, ctype, status, cols[idx["replaces_gene_exons"]],
                     cols[idx["te_subfamily"]], cols[idx["te_family"]],
                     cols[idx["te_class"]],
                 )
@@ -77,7 +82,7 @@ def load_junction_groups(path):
 
 
 def aggregate(counts_path, groups):
-    """Per-sample sums and member event_ids per (gene, te, chimera_type),
+    """Per-sample sums and member event_ids per chimera shape,
     plus the sample list and include/exclude counts."""
     sums = {}
     members = {}
@@ -97,7 +102,7 @@ def aggregate(counts_path, groups):
             if info is None:
                 n_excluded += 1
                 continue
-            key = info[:3]
+            key = info[:5]
             n_included += 1
             row = sums.setdefault(key, [0] * len(samples))
             for i, v in enumerate(parts[1:]):
@@ -128,32 +133,32 @@ def main():
     gene_loci = load_bed_loci(args.genes_bed)
     te_loci = load_bed_loci(args.te_bed)
     samples, sums, members, n_included, n_excluded = aggregate(args.counts, groups)
-    te_annot = {key: groups[eids[0]][3:] for key, eids in members.items()}
+    te_annot = {key: groups[eids[0]][5:] for key, eids in members.items()}
 
     os.makedirs(os.path.dirname(os.path.abspath(args.out_counts)), exist_ok=True)
     with open_write(args.out_counts) as fh:
         fh.write("gene_te_chimera_id\t" + "\t".join(samples) + "\n")
-        for gene, te, ctype in sorted(sums):
-            row = sums[(gene, te, ctype)]
-            fh.write(f"{gene}:{te}:{ctype}\t" + "\t".join(str(v) for v in row) + "\n")
+        for key in sorted(sums):
+            fh.write(f"{chimera_id(*key)}\t" + "\t".join(str(v) for v in sums[key]) + "\n")
 
     os.makedirs(os.path.dirname(os.path.abspath(args.out_annotation)), exist_ok=True)
     with open_write(args.out_annotation) as fh:
         fh.write("gene_te_chimera_id\tgene_id\tgene_symbol\tgene_locus\tte_id\t"
                  "te_locus\tte_subfamily\tte_family\tte_class\tchimera_type\t"
+                 "chimera_status\treplaces_gene_exons\t"
                  "n_junctions\tsj_event_ids\n")
-        for gene, te, ctype in sorted(sums):
-            key = (gene, te, ctype)
+        for key in sorted(sums):
+            gene, te, ctype, status, replaces = key
             eids = sorted(members[key])
             te_subfamily, te_family, te_class = te_annot[key]
             fh.write("\t".join([
-                f"{gene}:{te}:{ctype}", gene, symbols.get(gene, gene),
+                chimera_id(*key), gene, symbols.get(gene, gene),
                 gene_loci.get(gene, "."), te, te_loci.get(te, "."),
-                te_subfamily, te_family, te_class, ctype,
+                te_subfamily, te_family, te_class, ctype, status, replaces,
                 str(len(eids)), ",".join(eids),
             ]) + "\n")
 
-    print(f"{len(sums)} (gene,te,chimera_type) groups from {n_included} "
+    print(f"{len(sums)} chimera shapes from {n_included} "
           f"junction events ({n_excluded} excluded: no gene, TE or type) "
           f"-> {args.out_counts}, {args.out_annotation}")
 

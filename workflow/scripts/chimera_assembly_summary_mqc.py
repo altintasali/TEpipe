@@ -29,27 +29,11 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from chimera_exon_context import REPORT_CLASSES, report_class
 from gz_io import open_read, open_write
 
-CLASS_ORDER = [
-    "te_initiated", "te_initiated_intergenic", "annotated_promoter_embedded_te",
-    "te_exonized", "annotated_internal_exon_embedded_te",
-    "te_terminated", "annotated_terminal_exon_embedded_te",
-    "annotated_exon_extended_into_te", "antisense_to_gene", "unspliced_te_only",
-]
-
-CLASS_LABEL = {
-    "te_initiated": "TE-initiated",
-    "te_initiated_intergenic": "TE-initiated (no gene match)",
-    "annotated_promoter_embedded_te": "Annotated promoter (TE embedded)",
-    "te_exonized": "TE-exonized",
-    "te_terminated": "TE-terminated",
-    "annotated_internal_exon_embedded_te": "Annotated internal exon (TE embedded)",
-    "annotated_terminal_exon_embedded_te": "Annotated last exon (TE embedded)",
-    "annotated_exon_extended_into_te": "Annotated exon extended into a TE",
-    "antisense_to_gene": "Antisense to the matched gene",
-    "unspliced_te_only": "Unspliced (low confidence)",
-}
+CLASS_ORDER = list(REPORT_CLASSES)
+CLASS_LABEL = REPORT_CLASSES
 
 
 def read_table(path):
@@ -76,7 +60,7 @@ def main():
     if has_cross_evidence:
         counts = {c: {"confirmed": 0, "unconfirmed": 0} for c in CLASS_ORDER}
         for r in rows:
-            c = r.get("chimera_type", "")
+            c = report_class(r)
             if c not in counts:
                 continue
             key = "confirmed" if r.get("confirmed_by_junction_screen") == "yes" else "unconfirmed"
@@ -93,7 +77,7 @@ def main():
     else:
         counts = {c: {"count": 0} for c in CLASS_ORDER}
         for r in rows:
-            c = r.get("chimera_type", "")
+            c = report_class(r)
             if c in counts:
                 counts[c]["count"] += 1
         data_labels_note = (
@@ -116,7 +100,8 @@ def main():
     if any(sum(v.values()) for v in counts.values()):
         classes_doc.update({
             "description": (
-                "StringTie-assembly chimera candidates by chimera_type. "
+                "StringTie-assembly chimera candidates by chimera_status "
+                "and chimera_type. "
                 "The read screen uses these <strong>same words for a "
                 "different measurement</strong> -- decided by junction "
                 "direction there, not transcript structure; neither is "
@@ -133,10 +118,9 @@ def main():
                 "becomes the transcript\'s first exon is "
                 "<code>te_initiated</code> here, and <code>te_initiated</code> "
                 "there only if a chimeric read was actually observed "
-                "splicing into it -- otherwise <code>te_exonized</code>. "
-                "<code>te_initiated_intergenic</code> and "
-                "<code>unspliced_te_only</code> have no read-screen "
-                "equivalent at all."
+                "splicing out of it. TE-initiated transcripts with no "
+                "gene and <code>te_only</code> (unspliced) transcripts have "
+                "no read-screen equivalent at all."
             ),
             "plot_type": "bar",
             "pconfig": {
@@ -198,7 +182,7 @@ def main():
     # equivalent would be a constant 100% and would say nothing.
     strand_rate, strand_counts = {}, {}
     for cls in CLASS_ORDER:
-        in_cls = [r for r in rows if r.get("chimera_type") == cls]
+        in_cls = [r for r in rows if report_class(r) == cls]
         matched = sum(1 for r in in_cls if r.get("strand_match") == "yes")
         strand_rate[cls] = round(100.0 * matched / len(in_cls), 1) if in_cls else 0.0
         strand_counts[cls] = matched
@@ -240,9 +224,10 @@ def main():
                 ],
             },
             "data": [
-                {cls: {"Strand-matched candidates": strand_counts[cls]}
+                {CLASS_LABEL[cls]: {"Strand-matched candidates": strand_counts[cls]}
                  for cls in CLASS_ORDER},
-                {cls: {"% strand-matched": strand_rate[cls]} for cls in CLASS_ORDER},
+                {CLASS_LABEL[cls]: {"% strand-matched": strand_rate[cls]}
+                 for cls in CLASS_ORDER},
             ],
         }
     else:
@@ -302,9 +287,7 @@ def main():
         if has_cross_evidence else None
     )
     n_strand_ok = sum(1 for r in rows if r.get("strand_match") == "yes")
-    n_unspliced = sum(
-        1 for r in rows if r.get("chimera_type") == "unspliced_te_only"
-    )
+    n_unspliced = sum(1 for r in rows if r.get("chimera_type") == "te_only")
 
     confirmed_line = (
         f"<li><strong>{n_confirmed} of {n_total}</strong> candidates are also "
@@ -337,7 +320,7 @@ Help for the counts that qualify this screen's own output.</p>
 <code>strand_match: yes</code>. For <code>te_initiated</code> calls a mismatch
 usually means the "gene" hit is a spurious overlap, not real transcript
 connectivity.</li>
-<li><strong>{n_unspliced}</strong> are <code>unspliced_te_only</code>, which
+<li><strong>{n_unspliced}</strong> are <code>te_only</code> (unspliced), which
 carry no splice evidence at all &mdash; useful for manual triage, not for a
 confident call on their own.</li>
 <li>Check <code>te_hits_all</code> / <code>gene_hits_all</code> in the full

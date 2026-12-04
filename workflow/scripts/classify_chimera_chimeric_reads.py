@@ -25,7 +25,8 @@ Output columns (results/chimera/chimeric_reads/per_sample/{sample}_junctions.tsv
     acceptor_chrom, acceptor_breakpoint, acceptor_strand, junction_type,
     canonical, repeat_flag, reads, donor_hits, acceptor_hits, direction,
     direction_ambiguous, gene_id, gene_strand, te_id, te_subfamily,
-    te_family, te_class, chimera_type, te_initiated_detail, antisense_flag,
+    te_family, te_class, chimera_type, chimera_status, replaces_gene_exons,
+    splice_site, splice_site_distance_bp, antisense_flag,
     library_strand, transcript_strand, gene_strand_match, gene_te_distance,
     max_anchor
 
@@ -79,12 +80,9 @@ and acceptor are on the SAME chromosome:
   te_to_gene (donor in TE, acceptor in a gene exon) -> te_initiated. The TE
     is transcript-upstream of the exon it splices into, whatever its
     genomic coordinate relative to the gene's overall span.
-  gene_to_te (donor in a gene exon, acceptor in TE) -> te_terminated if no
-    OTHER annotated exon of the same gene lies transcript-downstream of the
-    donor exon (nothing known follows -- the TE plausibly ends the
-    transcript); te_exonized if one does (the TE sits inside a region the
-    annotation says the gene's transcript continues past -- an internal
-    exon, not a true terminus).
+  gene_to_te (donor in a gene exon, acceptor in TE) -> te_terminated, with
+    replaces_gene_exons = yes when the gene has exons further downstream
+    (see "Reported classification" below).
 For trans events (donor and acceptor on different chromosomes), chimera_type
 stays "." -- te_initiated/terminated/exonized would require comparing
 coordinates across two different chromosomes.
@@ -94,16 +92,21 @@ gene<->TE event above -- direction_ambiguous only flags that the reported
 direction was one defensible reading among several (see above), it does not
 change how chimera_type is derived from whatever direction was recorded.
 
-te_initiated_detail (te_to_gene events only, "." otherwise): a finer split
-that classify_chimera_assembly.py's own te_initiated does NOT distinguish
-(so it is reported as its own column, not folded into chimera_type):
-  upstream  the acceptor exon is the gene's own most-5' annotated exon (per
-            exons.bed) -- the TE splices directly into where the gene
-            already starts.
-  internal  the gene has an annotated exon further upstream that this
-            junction's transcript skips -- the TE is acting as an
-            alternative, INTERNAL promoter (e.g. an intronic MT2/MERVL
-            case in mouse oocytes/early embryos).
+Reported classification (chimera_exon_context.shape and friends):
+chimera_type (te_initiated out of the TE, te_terminated into it),
+chimera_status (novel / antisense), replaces_gene_exons (yes when the gene
+has an exon this transcript cannot contain: upstream of a te_initiated
+acceptor, downstream of a te_terminated donor) and splice_site (in_te: the
+breakpoint is in the TE). One chimeric junction cannot show that the
+transcript comes back out of the TE: a junction into a TE with gene exons
+after it used to be typed te_exonized from the annotation alone, which made
+every TE-terminated transcript leaving an internal exon exonized. As in the
+splice-junction screen, te_exonized now needs both junctions of the TE exon
+(into the TE from a gene exon, back out into the same gene, entry before
+exit, chimera_exon_context.te_exon_partners), paired within the sample here
+and across samples in the cohort table; a junction seen alone is
+te_terminated (with replaces_gene_exons = yes when the gene has exons after
+it) or te_initiated.
 
 antisense_flag: "yes" when an annotated gene overlaps the TE insertion on the
 opposite strand of the assigned gene -- the embedded-TE / sense-antisense
@@ -118,7 +121,7 @@ strand. For unstranded libraries these columns are NA.
 Strand rule (stranded libraries): when a breakpoint overlaps exons of
 several genes, a gene on the transcript's own strand is preferred
 (prefer_gene_on_strand); a gene<->TE event still on the strand OPPOSITE its
-gene is typed antisense_to_gene instead of te_initiated/te_terminated/
+gene is typed antisense_to_gene (reported as chimera_status antisense), not te_initiated/te_terminated/
 te_exonized -- it is antisense transcription through the gene's exon. With
 an unstranded library the strand is unknown here (STAR's chimeric strands
 are read strands), so no event is re-typed.
@@ -144,10 +147,13 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from chimera_exon_context import (
     ANTISENSE_TO_GENE,
+    SHAPE_COLUMNS,
     build_gene_exon_positions,
-    exon_downstream_of,
-    exon_upstream_of,
+    chimeric_te_exon_partners,
     prefer_gene_on_strand,
+    replaces_gene_exons,
+    role_from_direction,
+    shape,
 )
 from gz_io import open_write
 
@@ -262,6 +268,16 @@ def main():
     # the two screens' typing logic can't drift apart -- see the module
     # docstring for why the old span-containment test was wrong.
     gene_exon_positions = build_gene_exon_positions(exons)
+
+    def event_shape(label, direction, gene_id, gene_strand, donor_pos, acceptor_pos):
+        """SHAPE_COLUMNS for a chimeric junction with this screen's label."""
+        ctype, status = shape(label, role_from_direction(direction))
+        if ctype == ".":
+            return [".", ".", ".", ".", "."]
+        return [ctype, status,
+                replaces_gene_exons(gene_exon_positions, gene_id, ctype, status,
+                                    gene_strand, donor_pos, acceptor_pos),
+                "in_te", 0]
 
     tol = max(args.breakpoint_tolerance, 0)
     lib = args.library_strandedness
@@ -473,8 +489,8 @@ def main():
             te_span = (ts, tee)
 
         chimera_type = "."
-        te_initiated_detail = "."
         antisense = "."
+        donor_pos = acceptor_pos = None
         same_chrom = donor_chrom == acceptor_chrom
         # Trans events (different chromosomes) leave chimera_type as "." --
         # te_initiated/terminated/exonized would require comparing
@@ -489,26 +505,14 @@ def main():
                 # span -- see the module docstring for why span-containment
                 # was wrong here.
                 chimera_type = "te_initiated"
-                a0, a1 = acceptor_locus(acceptor_bp, acceptor_strand)
-                accept_pos = (a0 + a1) // 2
-                te_initiated_detail = (
-                    "internal"
-                    if exon_upstream_of(gene_exon_positions, gene_id, accept_pos, gst)
-                    else "upstream"
-                )
             else:  # gene_to_te
-                # Donor in a gene exon, acceptor in TE: terminated only if
-                # no OTHER annotated exon of this gene lies further
-                # downstream than the donor exon (nothing known follows the
-                # TE); exonized if one does (the annotation says the gene's
-                # transcript continues past this point).
-                d0, d1 = donor_locus(donor_bp, donor_strand)
-                donor_pos = (d0 + d1) // 2
-                chimera_type = (
-                    "te_exonized"
-                    if exon_downstream_of(gene_exon_positions, gene_id, donor_pos, gst)
-                    else "te_terminated"
-                )
+                # Donor in a gene exon, acceptor in TE. Whether the
+                # transcript comes back out of the TE is not visible here
+                # (see the module docstring): te_terminated.
+                chimera_type = "te_terminated"
+            d0, d1 = donor_locus(donor_bp, donor_strand)
+            a0, a1 = acceptor_locus(acceptor_bp, acceptor_strand)
+            donor_pos, acceptor_pos = (d0 + d1) // 2, (a0 + a1) // 2
 
         if direction in ("gene_to_te", "te_to_gene") and gene_span and te_span:
             # antisense: annotated gene overlapping the TE insertion on the
@@ -535,7 +539,6 @@ def main():
         if match == "no" and chimera_type in (
                 "te_initiated", "te_terminated", "te_exonized"):
             chimera_type = ANTISENSE_TO_GENE
-            te_initiated_detail = "."
 
         # Genomic distance between the gene and the TE: "trans" on
         # different chromosomes, 0 when the TE overlaps the gene's span,
@@ -572,8 +575,10 @@ def main():
                 gene_id if gene_id is not None else ".",
                 gene_strand,
                 te_id if te_id is not None else ".",
-                te_subfamily, te_family, te_class, chimera_type,
-                te_initiated_detail, antisense,
+                te_subfamily, te_family, te_class,
+                *event_shape(chimera_type, direction, gene_id, gene_strand,
+                             donor_pos, acceptor_pos),
+                antisense,
                 lib, transcript_strand, match, gene_te_distance,
                 ev["max_anchor"],
             ]
@@ -587,10 +592,18 @@ def main():
         "direction_ambiguous",
         "gene_id", "gene_strand", "te_id", "te_subfamily", "te_family",
         "te_class",
-        "chimera_type", "te_initiated_detail", "antisense_flag",
+        *SHAPE_COLUMNS, "antisense_flag",
         "library_strand", "transcript_strand",
         "gene_strand_match", "gene_te_distance", "max_anchor",
     ]
+    # The two junctions of a TE exon (into the TE, back out into the gene)
+    # are te_exonized, as in the splice-junction screen (te_exon_partners).
+    # Per sample here; the cohort table pairs across samples
+    # (chimera_chimeric_reads_counts.py).
+    for i in chimeric_te_exon_partners((i, dict(zip(header, r))) for i, r in enumerate(rows)):
+        r = rows[i]
+        r[22:27] = event_shape("te_exonized", r[14], r[16], r[17], int(r[3]), int(r[6]))
+
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
     with open_write(args.out) as fh:
         fh.write("\t".join(header) + "\n")

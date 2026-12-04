@@ -48,16 +48,16 @@ if ! python3 workflow/scripts/classify_chimera_assembly.py \
 fi
 col() { awk -F'\t' -v id="$1" -v c="$2" 'NR==1{for(i=1;i<=NF;i++) if($i==c) k=i; next} $1==id{print $k}' "$T/out.tsv"; }
 check() {
-  got="$(col "$1" chimera_type)/$(col "$1" te_id)"
+  got="$(col "$1" chimera_type):$(col "$1" chimera_status)/$(col "$1" te_id)"
   [ "$got" = "$2" ] || { echo "ERROR: $1 gave '$got', expected '$2'"; cat "$T/out.tsv"; FAIL=1; }
 }
-check T_ANN annotated_internal_exon_embedded_te/TE_IN
-check T_NEW te_exonized/TE_INTRON
-check T_EXT te_exonized/TE_EXT
-check T_BOTH te_exonized/TE_INTRON
+check T_ANN te_exonized:annotated/TE_IN
+check T_NEW te_exonized:novel/TE_INTRON
+check T_EXT te_exonized:novel/TE_EXT
+check T_BOTH te_exonized:novel/TE_INTRON
 # T_ADJ's exon 3 also holds TE_EXT in its annotated part: annotated, and the
 # adjacent TE_ADJ (3 bp away, inside the tolerance) is not among its TE hits
-check T_ADJ annotated_internal_exon_embedded_te/TE_EXT
+check T_ADJ te_exonized:annotated/TE_EXT
 case ",$(col T_ADJ te_hits_all)," in *,TE_ADJ,*)
   echo "ERROR: T_ADJ: TE_ADJ ends 3 bp before the exon and must not count as overlapping it"; FAIL=1 ;; esac
 
