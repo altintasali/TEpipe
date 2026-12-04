@@ -14,6 +14,7 @@ configfile: "workflow/default-config/resources.yaml"
 configfile: "workflow/default-config/chimera.yaml"
 configfile: "workflow/default-config/tetranscripts.yaml"
 configfile: "workflow/default-config/telocal.yaml"
+configfile: "workflow/default-config/count_matrix.yaml"
 
 # Your analysis config. Unlike the defaults above, this one belongs to you:
 # input/config.yaml (and input/samples.csv) are gitignored, so create them
@@ -97,6 +98,8 @@ if CHIMERA_ASSEMBLY_ENABLED:
     include: "rules/chimera_assembly.smk"
 if CHIMERA_SPLICE_JUNCTIONS_ENABLED:
     include: "rules/chimera_splice_junctions.smk"
+if COUNT_MATRIX_ENABLED:
+    include: "rules/count_matrix.smk"
 include: "rules/software_versions.smk"
 include: "rules/qc.smk"
 
@@ -132,6 +135,9 @@ rule all:
         # The TElocal helpers live in rules/telocal.smk; the counts matrix +
         # PCA/clustering view only run when telocal.qc.enabled is true,
         # while the summary barplots always render.
+        # One gene + chimera + TE-locus matrix (rules/count_matrix.smk, off by
+        # default).
+        **({"count_matrix": all_count_matrix_outputs()} if COUNT_MATRIX_ENABLED else {}),
         **({"telocal": all_telocal_outputs(),
             "telocal_cleanup": "results/pipeline_info/.telocal_index_cleaned"}
            if TELOCAL_ENABLED else {}),

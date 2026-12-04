@@ -244,6 +244,9 @@ TECOUNT_QC_ENABLED = bool(TECOUNT_QC["enabled"])
 # pre-built .locInd file; disabled by default in older configs but enabled
 # in the built-in telocal.yaml defaults.  When locind is empty, the
 # telocal_locind rule auto-builds from the TE GTF.
+# Combined gene + chimera + TE-locus count matrix (rules/count_matrix.smk).
+COUNT_MATRIX_ENABLED = bool(config.get("count_matrix", {}).get("enabled", False))
+
 TELOCAL_ENABLED = bool(config.get("telocal", {}).get("enabled", False))
 _telocal_locind_cfg = config.get("telocal", {}).get("locind", "")
 TELOCAL_QC = config["telocal"].get(

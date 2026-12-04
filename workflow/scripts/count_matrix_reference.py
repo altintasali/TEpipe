@@ -1,0 +1,317 @@
+#!/usr/bin/env python3
+"""Targets for the combined count matrix (rules/count_matrix.smk): every
+GENCODE transcript, a transcript model for each novel gene-TE chimera call,
+and every TE locus as a single-exon transcript. STAR projects each sample's
+alignments onto these (--quantMode TranscriptomeSAM) and salmon assigns every
+read to one of them, so a read is counted once: on a gene, a chimera or a TE
+locus.
+
+Chimera models are built from TEpipe's own outputs, for candidates.tsv.gz rows
+whose chimera_status contains "novel" and whose junctions were seen in at
+least --min-samples samples (cr_max_samples / sj_max_samples):
+
+  assembly   every assembled transcript the pair lists
+             (assembly_transcript_ids), exon chain from stringtie_merge.gtf.
+  junctions  pairs without an assembled transcript, from their unannotated
+             splice-junction events (gene_to_te_downstream counts as
+             gene_to_te) and chimeric-read events (same chromosome, both sides
+             on the gene's strand). In the gene's sense:
+               te_to_gene  TE exon (from the donor back towards the TE copy's
+                           start, at most --te-exon-max bp) + gene part from
+                           the acceptor on
+               gene_to_te  gene part up to the donor + TE exon from the
+                           acceptor towards the TE copy's end
+               both, TE acceptor before TE donor: gene part + TE exon + gene
+               part
+             Gene part: the exons of the longest GENCODE transcript with that
+             splice site; else the longest one with an exon containing the
+             site, that exon cut at the site; else (site in an intron)
+             --site-exon bp from the site alone.
+
+Writes, in --outdir:
+  chimera_models.gtf   the models (gene_id = the gene; te_id, model_source)
+  chimera_models.tsv   model_id, gene_id, te_id, source, n_exons
+  targets.gtf          all targets, for STAR genomeGenerate --sjdbGTFfile
+  targets.fa           their sequences, for salmon
+  targets.tsv          target_id -> feature (row of the count matrix:
+                       gene_id, CHIM:<gene_id>:<te_id> or the TE locus as
+                       TElocal names it), kind (gene | chimera | te)
+"""
+import argparse
+import os
+import re
+import sys
+from collections import defaultdict
+
+import pandas as pd
+import pysam
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from gz_io import open_read  # noqa: E402
+
+ATTR = re.compile(r'(\S+) "([^"]*)"')
+COMP = str.maketrans("ACGTNacgtn", "TGCANtgcan")
+
+
+def attrs(field):
+    out = {}
+    for k, v in ATTR.findall(field):
+        out.setdefault(k, v)
+    return out
+
+
+def gtf_transcripts(path, keep=None):
+    """{transcript_id: dict(gene_id, chrom, strand, exons)}, exons 0-based
+    half-open and sorted; only ids in keep when given."""
+    tx = {}
+    with open_read(path) as fh:
+        for line in fh:
+            if line.startswith("#"):
+                continue
+            f = line.rstrip("\n").split("\t")
+            if len(f) < 9 or f[2] != "exon":
+                continue
+            a = attrs(f[8])
+            tid = a.get("transcript_id")
+            if tid is None or (keep is not None and tid not in keep):
+                continue
+            t = tx.setdefault(tid, dict(gene_id=a.get("gene_id", tid), chrom=f[0], strand=f[6], exons=[]))
+            t["exons"].append((int(f[3]) - 1, int(f[4])))
+    for t in tx.values():
+        t["exons"].sort()
+    return tx
+
+
+def te_loci(path):
+    """TE loci of the TEtranscripts rmsk GTF, named as TElocal names them
+    (te_id:subfamily:family:class)."""
+    with open_read(path) as fh:
+        for line in fh:
+            if line.startswith("#"):
+                continue
+            f = line.rstrip("\n").split("\t")
+            if len(f) < 9:
+                continue
+            a = attrs(f[8])
+            te = a["transcript_id"]
+            yield dict(chrom=f[0], start=int(f[3]) - 1, end=int(f[4]), strand=f[6], te_id=te,
+                       name=f"{te}:{a.get('gene_id', '')}:{a.get('family_id', '')}:{a.get('class_id', '')}")
+
+
+def write_gtf(fh, tid, gene_id, chrom, strand, exons, source, extra=""):
+    fh.write(f'{chrom}\t{source}\ttranscript\t{exons[0][0] + 1}\t{exons[-1][1]}\t.\t{strand}\t.\t'
+             f'gene_id "{gene_id}"; transcript_id "{tid}";{extra}\n')
+    for s, e in exons:
+        fh.write(f'{chrom}\t{source}\texon\t{s + 1}\t{e}\t.\t{strand}\t.\t'
+                 f'gene_id "{gene_id}"; transcript_id "{tid}";{extra}\n')
+
+
+def read_table(path):
+    if not path or not os.path.exists(path):
+        return None
+    return pd.read_csv(path, sep="\t", low_memory=False, dtype=str)
+
+
+def build_models(a, by_gene):
+    """[(gene_id, te_id, source, chrom, strand, exons)] for the novel calls."""
+    cand = pd.read_csv(a.candidates, sep="\t", low_memory=False, dtype=str)
+    cand = cand[cand.chimera_status.str.contains("novel", na=False)]
+    cols = [c for c in ("cr_max_samples", "sj_max_samples") if c in cand]
+    if a.min_samples > 1 and cols:
+        ms = cand[cols].apply(pd.to_numeric, errors="coerce").fillna(0).max(axis=1)
+        cand = cand[ms >= a.min_samples]
+    pairs = set(zip(cand.gene_id, cand.te_id))
+    print(f"novel calls in >= {a.min_samples} samples: {len(pairs)}")
+
+    asm_ids = {}
+    if "assembly_transcript_ids" in cand:
+        for g, t, ids in zip(cand.gene_id, cand.te_id, cand.assembly_transcript_ids):
+            if isinstance(ids, str) and ids not in (".", ""):
+                asm_ids[(g, t)] = ids.split(",")
+    asm = {}
+    if asm_ids and a.assembly_gtf:
+        asm = gtf_transcripts(a.assembly_gtf, keep={i for v in asm_ids.values() for i in v})
+
+    want_te = {t for _, t in pairs}
+    tes = {d["te_id"]: d for d in te_loci(a.te_gtf) if d["te_id"] in want_te}
+
+    # junctions as (direction, chrom, strand, D, A): D = 1-based first intron
+    # base after the donor exon, A = 1-based last intron base before the
+    # acceptor exon, both in the gene's sense
+    junc = defaultdict(list)
+    ev = read_table(a.sj_events)
+    if ev is not None:
+        ev = ev[(ev.gtf_annotated_intron == "no")
+                & ev.direction.isin(["te_to_gene", "gene_to_te", "gene_to_te_downstream"])]
+        for r in ev.itertuples():
+            if (r.gene_id, r.te_id) in pairs:
+                s, e = int(r.intron_start), int(r.intron_end)
+                D, A = (s, e) if r.gene_strand == "+" else (e, s)
+                junc[(r.gene_id, r.te_id)].append((r.direction.replace("_downstream", ""), r.chrom, r.gene_strand, D, A))
+    cr = read_table(a.cr_events)
+    if cr is not None:
+        for r in cr.itertuples():
+            if (r.gene_id, r.te_id) not in pairs or r.direction not in ("te_to_gene", "gene_to_te"):
+                continue
+            if r.donor_chrom != r.acceptor_chrom or not (r.donor_strand == r.acceptor_strand == r.gene_strand):
+                continue
+            junc[(r.gene_id, r.te_id)].append((r.direction, r.donor_chrom, r.gene_strand,
+                                               int(r.donor_breakpoint), int(r.acceptor_breakpoint)))
+
+    def exlen(t):
+        return sum(e - s for s, e in t["exons"])
+
+    def gene_part(gene, strand, site, side):
+        """side 'up': exons up to the donor whose intron starts at 1-based
+        D=site; side 'down': exons from the acceptor whose intron ends at
+        1-based A=site."""
+        exact, cut = None, None
+        for t in by_gene.get(gene, ()):
+            ex = t["exons"]
+            for k, (s, e) in enumerate(ex):
+                # the exon edge that touches the intron
+                if (side == "up") == (strand == "+"):
+                    hit, inside = e == site - 1, s < site - 1 < e
+                    part_exact, part_cut = ex[:k + 1], ex[:k] + [(s, site - 1)]
+                else:
+                    hit, inside = s == site, s < site < e
+                    part_exact, part_cut = ex[k:], [(site, e)] + ex[k + 1:]
+                if hit and (exact is None or exlen(t) > exact[0]):
+                    exact = (exlen(t), part_exact)
+                elif inside and (cut is None or exlen(t) > cut[0]):
+                    cut = (exlen(t), part_cut)
+        if exact:
+            return exact[1]
+        if cut:
+            return cut[1]
+        w = a.site_exon
+        if (side == "up") == (strand == "+"):
+            return [(max(0, site - 1 - w), site - 1)]
+        return [(site, site + w)]
+
+    def te_exon(T, strand, direction, D, A):
+        cap = a.te_exon_max
+        if direction == "te_to_gene":   # TE is the donor side
+            return (max(T["start"], D - 1 - cap), D - 1) if strand == "+" else (D, min(T["end"], D + cap))
+        return (A, min(T["end"], A + cap)) if strand == "+" else (max(T["start"], A - 1 - cap), A - 1)
+
+    def ok(ex):
+        return all(s < e for s, e in ex) and all(e1 <= s2 for (_, e1), (s2, _) in zip(ex, ex[1:]))
+
+    models = []
+    for g, te in sorted(pairs):
+        if (g, te) in asm_ids:
+            for tid in asm_ids[(g, te)]:
+                t = asm.get(tid)
+                if t:
+                    models.append((g, te, "assembly", t["chrom"], t["strand"], t["exons"]))
+            continue
+        T = tes.get(te)
+        js = sorted(set(junc.get((g, te), [])))
+        if not js or T is None:
+            continue
+        made = 0
+        for _, chrom, strand, D1, A1 in (j for j in js if j[0] == "gene_to_te"):
+            for _, _, _, D2, A2 in (j for j in js if j[0] == "te_to_gene"):
+                # TE exon from the TE acceptor (A1) to the TE donor (D2)
+                tx = (A1, D2 - 1) if strand == "+" else (D2, A1 - 1)
+                if tx[1] - tx[0] < 20:
+                    continue
+                ex = sorted(gene_part(g, strand, D1, "up") + [tx] + gene_part(g, strand, A2, "down"))
+                if ok(ex):
+                    models.append((g, te, "junction_exonized", chrom, strand, ex))
+                    made += 1
+        if made:
+            continue
+        for direction, chrom, strand, D, A in js:
+            tx = te_exon(T, strand, direction, D, A)
+            if tx[1] - tx[0] < 20:
+                continue
+            part = gene_part(g, strand, A, "down") if direction == "te_to_gene" else gene_part(g, strand, D, "up")
+            ex = sorted(part + [tx])
+            if ok(ex):
+                models.append((g, te, f"junction_{direction}", chrom, strand, ex))
+    return pairs, models
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--candidates", required=True, help="results/chimera/candidates.tsv.gz")
+    ap.add_argument("--sj-events", help="splice_junctions/all_events.tsv.gz (screen off: omit)")
+    ap.add_argument("--cr-events", help="chimeric_reads/all_events.tsv.gz")
+    ap.add_argument("--assembly-gtf", help="assembly/stringtie_merge.gtf (screen off: omit)")
+    ap.add_argument("--gtf", required=True)
+    ap.add_argument("--te-gtf", required=True)
+    ap.add_argument("--fasta", required=True)
+    ap.add_argument("--min-samples", type=int, default=2)
+    ap.add_argument("--te-exon-max", type=int, default=1000)
+    ap.add_argument("--site-exon", type=int, default=300)
+    ap.add_argument("--outdir", required=True)
+    a = ap.parse_args()
+    os.makedirs(a.outdir, exist_ok=True)
+
+    gencode = gtf_transcripts(a.gtf)
+    by_gene = defaultdict(list)
+    for t in gencode.values():
+        by_gene[t["gene_id"]].append(t)
+    pairs, models = build_models(a, by_gene)
+
+    fasta = a.fasta
+    if not os.path.exists(fasta + ".fai"):
+        # a shared reference directory may not be writable: index a link to
+        # the FASTA next to the outputs instead
+        fasta = f"{a.outdir}/genome.fa"
+        if os.path.lexists(fasta):
+            os.remove(fasta)
+        os.symlink(os.path.abspath(a.fasta), fasta)
+        pysam.faidx(fasta)
+    fa = pysam.FastaFile(fasta)
+    chroms = set(fa.references)
+    t2f = []
+    seen = set()
+    with open(f"{a.outdir}/targets.fa", "w") as out, open(f"{a.outdir}/targets.gtf", "w") as gtf, \
+            open(f"{a.outdir}/chimera_models.gtf", "w") as mg:
+
+        def put(tid, feature, kind, chrom, strand, exons):
+            seq = "".join(fa.fetch(chrom, s, e) for s, e in exons).upper()
+            if strand == "-":
+                seq = seq.translate(COMP)[::-1]
+            write_gtf(gtf, tid, feature, chrom, strand, exons, source=kind)
+            out.write(f">{tid}\n")
+            for i in range(0, len(seq), 80):
+                out.write(seq[i:i + 80] + "\n")
+            t2f.append((tid, feature, kind))
+
+        for tid, t in gencode.items():
+            if t["chrom"] in chroms:
+                put(tid, t["gene_id"], "gene", t["chrom"], t["strand"], t["exons"])
+        rows = []
+        for g, te, src, chrom, strand, exons in models:
+            key = (chrom, strand, tuple(exons))
+            if key in seen or chrom not in chroms:
+                continue
+            seen.add(key)
+            mid = f"CHIM{len(rows) + 1:06d}"
+            write_gtf(mg, mid, g, chrom, strand, exons, source="tepipe_model",
+                      extra=f' te_id "{te}"; model_source "{src}";')
+            put(mid, f"CHIM:{g}:{te}", "chimera", chrom, strand, exons)
+            rows.append((mid, g, te, src, len(exons)))
+        n_te = 0
+        for d in te_loci(a.te_gtf):
+            # 31 bp: salmon's default k-mer size; anything shorter cannot be
+            # indexed and gets no reads anyway
+            if d["chrom"] in chroms and d["end"] - d["start"] >= 31:
+                put(f"TE:{d['te_id']}", d["name"], "te", d["chrom"], d["strand"] if d["strand"] in "+-" else "+",
+                    [(d["start"], d["end"])])
+                n_te += 1
+    m = pd.DataFrame(rows, columns=["model_id", "gene_id", "te_id", "source", "n_exons"])
+    m.to_csv(f"{a.outdir}/chimera_models.tsv", sep="\t", index=False)
+    pd.DataFrame(t2f, columns=["target_id", "feature", "kind"]).to_csv(f"{a.outdir}/targets.tsv", sep="\t", index=False)
+    print(f"chimera calls modelled: {m.groupby(['gene_id', 'te_id']).ngroups} of {len(pairs)}; "
+          f"models {len(m)}; GENCODE transcripts {sum(k == 'gene' for _, _, k in t2f)}; TE loci {n_te}")
+    if len(m):
+        print(m.source.value_counts().to_string())
+
+
+if __name__ == "__main__":
+    main()

@@ -72,6 +72,12 @@ The sample sheet has `sample`, `fastq_1`, `fastq_2`, `strandedness` and
 - **Chimera counts:** `gene_te_chimera_counts_matrix.tsv.gz` in
   `results/chimera/assembly/` and `results/chimera/splice_junctions/`, one
   column per sample, also ready for differential analysis with DESeq2 or edgeR.
+- **One matrix for genes, chimeras and TE loci** (`count_matrix.enabled`, off
+  by default): `results/count_matrix/counts_matrix.tsv.gz` has a row per gene,
+  per novel gene-TE call (`CHIM:<gene_id>:<te_id>`) and per TE copy, and counts
+  each read once. Stacking the TElocal and chimera matrices above instead counts
+  a chimera's reads in its gene row too. `features.tsv.gz` says what each row
+  is.
 - **QC report:** `results/qc/multiqc_report.html` with alignment,
   strandedness, sample PCA/clustering, chimera summaries and tool versions.
 
@@ -116,6 +122,15 @@ under all three screens: `chimera.chimeric_reads`, `chimera.assembly` and
 (about twice the alignment time and peak disk). It pays off on well-annotated
 genomes such as human and mouse. On poorly annotated TEs, or to save time, set
 `chimera.assembly.enabled: false` and keep the other two screens.
+
+**Genes, chimeras and TE loci in one count matrix.** Set
+`count_matrix.enabled: true`. TEpipe builds a transcript model for each novel
+call seen in at least `count_matrix.min_samples` samples (2 by default), maps
+the reads once more with the same STAR settings, onto GENCODE + the models +
+every TE copy, and lets salmon assign each read to one of them. It costs a
+second STAR index (about 30 GB on disk for mouse, deleted afterwards) and one
+more STAR pass per sample. Reads that fit no gene, model or TE copy (intronic,
+intergenic) are not counted.
 
 ## Documentation
 

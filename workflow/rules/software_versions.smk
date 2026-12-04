@@ -51,6 +51,8 @@ rule software_versions:
             "TE / Gene Quantification": {
                 "TEtranscripts": V["tetranscripts"],
                 "TElocal": V["telocal"],
+                # Only runs when count_matrix is enabled.
+                "salmon": V["salmon"],
             },
             "Differential Expression & Stats": {
                 "DESeq2": V["deseq2"],

@@ -41,6 +41,7 @@ PACKAGE_NAMES = {
     "rseqc": "rseqc",
     "multiqc": "multiqc",
     "stringtie": "stringtie",
+    "salmon": "salmon",
     "deseq2": "bioconductor-deseq2",
     "r_base": "r-base",
     "ucsc_gtftogenepred": "ucsc-gtftogenepred",

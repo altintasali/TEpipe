@@ -29,6 +29,7 @@ dependencies:
   - rseqc=5.0.4
   - multiqc=1.33
   - stringtie=2.2.1
+  - salmon=1.10.3
   - bioconductor-deseq2=1.46.0
   - r-base=4.4
   - pysam

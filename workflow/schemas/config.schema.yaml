@@ -22,6 +22,7 @@ properties:
       tetranscripts: {type: string}
       telocal: {type: string}
       stringtie: {type: string}
+      salmon: {type: string}
       deseq2: {type: string}
       ucsc_gtftogenepred: {type: string}
       ucsc_genepredtobed: {type: string}
@@ -595,6 +596,40 @@ properties:
           the run's index (rule chimera_te_mappability, one extra STAR job).
           Reported, not a filter. Default true.
     required: [chimeric_reads, assembly, splice_junctions]
+
+  count_matrix:
+    type: object
+    additionalProperties: false
+    description: >-
+      One count matrix for genes, novel gene-TE chimeras and TE loci, every
+      read counted once (rules/count_matrix.smk): TEpipe's STAR alignments
+      projected onto GENCODE transcripts + a model per chimera call + every
+      TE locus, then one salmon EM per sample. Off by default; needs
+      chimera.chimeric_reads.enabled.
+    properties:
+      enabled:
+        type: boolean
+      min_samples:
+        type: integer
+        minimum: 1
+        description: >-
+          Model only novel calls whose junctions were seen in at least this
+          many samples (cr_max_samples / sj_max_samples).
+      te_exon_max:
+        type: integer
+        minimum: 20
+        description: Longest TE exon added to a model built from one junction (bp).
+      site_exon:
+        type: integer
+        minimum: 20
+        description: Exon length used when a junction's gene-side site is intronic (bp).
+      keep_index:
+        type: boolean
+        description: Keep results/count_matrix/star_index after the run.
+      salmon_extra:
+        type: string
+        description: Extra arguments for salmon quant.
+    required: [enabled, min_samples, te_exon_max, site_exon]
 
   telocal:
     type: object

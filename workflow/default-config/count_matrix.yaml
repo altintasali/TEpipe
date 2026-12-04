@@ -1,0 +1,26 @@
+# =============================================================================
+# BUILT-IN DEFAULT count-matrix settings -- part of the workflow itself, loaded
+# automatically (see workflow/Snakefile). Override in input/config.yaml.
+#
+# One count matrix for genes, novel gene-TE chimeras and TE loci, every read
+# counted once (rules/count_matrix.smk): TEpipe's STAR alignments projected
+# onto GENCODE transcripts + a model per chimera call + every TE locus, then
+# one salmon EM per sample over all of them. Off by default: it adds a STAR
+# index build (~30 GB on disk for mouse, deleted afterwards unless
+# keep_index), one more STAR pass per sample and salmon. Needs
+# chimera.chimeric_reads.enabled.
+# =============================================================================
+count_matrix:
+  enabled: false
+  # Model only the novel calls whose junctions (chimeric reads or splice
+  # junctions) were seen in at least this many samples. Calls seen in one
+  # sample are mostly noise and their models take reads from the gene.
+  min_samples: 2
+  # Longest TE exon added to a model built from a single junction, in bp.
+  te_exon_max: 1000
+  # Exon length used when a junction's gene-side site lies in an intron.
+  site_exon: 300
+  # Keep results/count_matrix/star_index after the run.
+  keep_index: false
+  # Extra arguments for salmon quant.
+  salmon_extra: ""

@@ -208,6 +208,41 @@ resources:
     mem_mb: 12000
     runtime: 240
 
+  # ---------------------------------------------------------------------------
+  # count_matrix.smk (off by default, config count_matrix.enabled). Measured
+  # on GRCm38 (GENCODE vM23 + 3.7M TE loci + 2-6k chimera models): the index
+  # is ~28 GB on disk; STAR genomeGenerate stays under its default
+  # --limitGenomeGenerateRAM (31 GB); mapping loads the whole index, like
+  # star_align.
+  # ---------------------------------------------------------------------------
+  count_matrix_reference:
+    # GENCODE + every TE locus in memory, sequences streamed out.
+    threads: 1
+    mem_mb: 16000
+    runtime: 120
+
+  count_matrix_star_index:
+    threads: 8
+    mem_mb: 48000
+    runtime: 360
+
+  count_matrix_star_align:
+    threads: 8
+    mem_mb: 48000
+    runtime: 600
+
+  count_matrix_salmon:
+    threads: 8
+    mem_mb: 16000
+    runtime: 240
+
+  count_matrix_aggregate:
+    # ~4M features x samples held as floats.
+    threads: 1
+    mem_mb: 8000
+    mem_per_sample: 400
+    runtime: 60
+
   telocal:
     # TElocal is single-threaded like TEcount. Memory is dominated by the
     # .locInd index (a pickled balanced binary tree over 500-bp bins).

@@ -43,6 +43,8 @@ def _write_env(name, dependencies, pip_dependencies=None):
 
 
 STAR_ENV = _write_env("star", [f"star={V['star']}"])
+# count_matrix only (alignment mode, no index).
+SALMON_ENV = _write_env("salmon", [f"salmon={V['salmon']}"])
 SAMTOOLS_ENV = _write_env("samtools", [f"samtools={V['samtools']}"])
 STRINGTIE_ENV = _write_env("stringtie", [f"stringtie={V['stringtie']}"])
 # trim-galore brings cutadapt (its core dependency) along automatically;

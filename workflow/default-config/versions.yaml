@@ -35,6 +35,8 @@ versions:
   # StringTie (chimera.assembly screen only; unused when disabled, the
   # default).
   stringtie: "2.2.1"
+  # salmon (count_matrix only; unused when disabled, the default).
+  salmon: "1.10.3"
   deseq2: "1.46.0"
   r_base: "4.4"
   ucsc_gtftogenepred: "482"

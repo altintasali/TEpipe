@@ -432,6 +432,21 @@ telocal:
     # feature the TElocal cntTables report, unfiltered.
     feature_class: TE
 
+# One count matrix for genes, novel gene-TE chimeras and TE loci, every read
+# counted once (results/count_matrix/). Off by default: it adds a STAR index
+# build (~30 GB on disk for mouse, deleted afterwards) and one more STAR pass
+# per sample. Needs chimera.chimeric_reads.enabled.
+count_matrix:
+  enabled: false
+  # Model only the novel calls seen in at least this many samples.
+  min_samples: 2
+  # Longest TE exon added to a model built from a single junction (bp).
+  te_exon_max: 1000
+  # Exon length used when a junction's gene-side site is intronic (bp).
+  site_exon: 300
+  keep_index: false
+  salmon_extra: ""
+
 outputs:
   # Whether intermediate fastq files are kept after the downstream rules that
   # consume them finish. Setting either to false marks those files as
