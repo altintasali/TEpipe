@@ -222,13 +222,15 @@ resources:
     runtime: 120
 
   count_matrix_star_index:
+    # ENCODE heart: peak RSS 31.9 GB, 41 min.
     threads: 8
     mem_mb: 48000
     runtime: 360
 
   count_matrix_star_align:
+    # ENCODE heart (2 PE samples): peak RSS 43.8 GB.
     threads: 8
-    mem_mb: 48000
+    mem_mb: 56000
     runtime: 600
 
   count_matrix_salmon:
