@@ -23,7 +23,8 @@ Writes:
               junction_te_to_gene, junction_gene_to_te, junction_exonized),
               and candidates.tsv.gz's chimera_status, replaces_gene_exons,
               splice_site, te_position, te_gene_distance_bp, te_orientation,
-              te_mappability_bin, found_by, n_screens and evidence_score for
+              te_mappability_bin, found_by, n_screens, shape_found_by and
+              evidence_score for
               the row ("." where they do not apply).
               A separate table so the matrix stays numeric: join on feature.
 """
@@ -40,7 +41,7 @@ from gz_io import open_write  # noqa: E402
 
 CAND_COLS = ["chimera_status", "replaces_gene_exons", "splice_site", "te_position",
              "te_gene_distance_bp", "te_orientation", "te_mappability_bin", "found_by",
-             "n_screens", "evidence_score"]
+             "n_screens", "shape_found_by", "evidence_score"]
 
 
 def annotate(info, a):

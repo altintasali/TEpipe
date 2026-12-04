@@ -140,6 +140,26 @@ def test_each_chimera_shape_is_its_own_row(tmp_path):
                       ("te_initiated", "annotated", "no"): "7"}
 
 
+def test_screens_typing_one_pair_differently_still_corroborate(tmp_path):
+    """found_by / n_screens count the screens that called the PAIR in any
+    shape; shape_found_by only those that agree on the row's shape. The
+    assembly bonus in evidence_score follows the pair."""
+    _, rows = run_evidence(
+        tmp_path,
+        "j1\tG\tT\tsf\tfam\tLINE\tyes\tte_terminated\tno\t1\t3\n",
+        "MSTRG.1\tT\tsf\tfam\tLINE\tG\tyes\tte_exonized\n",
+    )
+    by = {r["chimera_type"]: r for r in rows}
+    assert set(by) == {"te_terminated", "te_exonized"}
+    for r in rows:
+        assert r["found_by"] == "cr+assembly"
+        assert r["n_screens"] == "2"
+    assert by["te_terminated"]["shape_found_by"] == "cr"
+    assert by["te_exonized"]["shape_found_by"] == "assembly"
+    assert by["te_terminated"]["shape_n_screens"] == "1"
+    assert by["te_terminated"]["evidence_score"] == "4.5", "log2(4) + 1/2 + 2"
+
+
 def test_without_assembly_every_pair_is_junction_only(tmp_path):
     _, rows = run_evidence(tmp_path, "j1\tG\tT\tsf\tfam\tLINE\tyes\tte_initiated\tno\t1\t5\n")
     assert rows[0]["found_by"] == "cr"

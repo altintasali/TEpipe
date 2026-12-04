@@ -186,9 +186,11 @@ def signals(sj_require_canonical, star_two_pass=None):
         (
             "Screens / Found by",
             "STAR + StringTie + STAR (SJ.out.tab)",
-            "How many of the 3 independent detection screens found this "
-            "pair (<code>n_screens</code> / Screens, 1-3), and which "
-            "ones (<code>found_by</code> / Found by).",
+            "How many of the 3 independent detection screens called this "
+            "gene-TE pair, in any shape (<code>n_screens</code> / Screens, "
+            "1-3), and which ones (<code>found_by</code> / Found by). "
+            "<code>shape_found_by</code> / Shape found by names the screens "
+            "that agree on the row's exact type, status and replaces exons.",
             "The three screens have different blind spots, so agreement "
             "between them should in principle be strong support. How "
             "much it actually adds has not been established. When the "

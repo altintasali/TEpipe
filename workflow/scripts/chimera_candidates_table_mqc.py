@@ -95,13 +95,19 @@ COLUMNS = [
      "a verdict -- no cutoff is drawn on it.", "float"),
     ("n_screens", "Screens",
      "How many of the 3 independent detection screens (cr, assembly, sj) "
-     "found this pair (1-3). Informational, derived from Found by.", "int"),
+     "called this gene-TE pair, in any shape (1-3). Informational, derived "
+     "from Found by.", "int"),
     ("found_by", "Found by",
      "Which screens called it, \"+\"-joined: cr (chimeric-reads screen, "
      "STAR), assembly (StringTie), sj (SJ.out.tab screen, STAR) -- e.g. "
      "\"cr+sj\". How much weight agreement between screens deserves has "
      "not been established -- see the guide. The CR / SJ / Assembly "
      "column-block headers below match these same three tokens.", "str"),
+    ("shape_found_by", "Shape found by",
+     "The screens that called this row's exact shape (type, status, "
+     "replaces exons). Screens see different parts of a transcript, so "
+     "they often type the same pair differently; Found by counts the pair.",
+     "str"),
     ("chimera_type", "Type",
      "What the TE does in the transcript: te_initiated (the transcript "
      "starts in the TE), te_exonized (the TE is an internal exon) or "

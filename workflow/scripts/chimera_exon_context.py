@@ -334,22 +334,30 @@ def replaces_gene_exons(gene_exon_positions, gene_id, chimera_type, chimera_stat
 def replaces_gene_exons_transcript(gene_exon_positions, gene_id, chimera_type,
                                    chimera_status, gene_strand, exons, te_rank):
     """replaces_gene_exons for an assembled transcript (exons: sorted
-    [(start, end)] in genome order, te_rank 1-based in transcript order):
-    te_initiated replaces when a gene exon lies wholly before the transcript
-    start, te_terminated wholly after its end, te_exonized wholly inside one
-    of the two introns around the TE exon."""
+    [(start, end)] in genome order, te_rank 1-based in transcript order),
+    by the same rule as a junction call on the TE exon's own splice:
+    te_initiated replaces when a gene exon lies wholly upstream of the
+    acceptor after the TE exon, te_terminated wholly downstream of the donor
+    before it, te_exonized wholly inside one of the two introns around the
+    TE exon. So a gene exon the TE's intron skips counts, as it does for
+    the junction screens."""
     if (chimera_status not in ("novel", "annotated") or gene_id in (None, ".", "")
             or gene_strand not in ("+", "-")):
         return "."
     ex = list(exons) if gene_strand == "+" else list(exons)[::-1]  # transcript order
+    i = int(te_rank) - 1
+    plus = gene_strand == "+"
     if chimera_type == "te_initiated":
-        start = ex[0][0] if gene_strand == "+" else ex[0][1]
-        hit = exon_upstream_of(gene_exon_positions, gene_id, start, gene_strand)
+        if not 0 <= i < len(ex) - 1:
+            return "."
+        acceptor = ex[i + 1][0] if plus else ex[i + 1][1]
+        hit = exon_upstream_of(gene_exon_positions, gene_id, acceptor, gene_strand)
     elif chimera_type == "te_terminated":
-        end = ex[-1][1] if gene_strand == "+" else ex[-1][0]
-        hit = exon_downstream_of(gene_exon_positions, gene_id, end, gene_strand)
+        if not 0 < i < len(ex):
+            return "."
+        donor = ex[i - 1][1] if plus else ex[i - 1][0]
+        hit = exon_downstream_of(gene_exon_positions, gene_id, donor, gene_strand)
     elif chimera_type == "te_exonized":
-        i = int(te_rank) - 1
         if not 0 < i < len(ex) - 1:
             return "."
         g = sorted([ex[i - 1], ex[i], ex[i + 1]])

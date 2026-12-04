@@ -43,8 +43,10 @@ signal each of those screens gave it / how many, and what CROSS-CUTTING
 corroboration exists / how many:
 
   found_by          which of the three independent screens (cr / assembly /
-                     sj) contributed a row for this pair, "+"-joined (e.g.
-                     "cr+sj"). Not itself weighted or ordered.
+                     sj) called this gene-TE pair, in any shape, "+"-joined
+                     (e.g. "cr+sj"). Not itself weighted or ordered.
+                     shape_found_by / shape_n_screens: the same for this
+                     row's exact shape only.
 
   n_screens         how many of those three screens found the pair (1-3). A
                      plain count derived from found_by -- NOT summed into
@@ -184,8 +186,11 @@ The chimeric-reads counterpart, from the pair's CR chimera calls only:
                        the calls' events and samples (max_anchor in
                        classify_chimera_chimeric_reads.py)
 
-Every typed gene-TE chimera counts: a screen counts toward found_by /
-n_screens for a row when one of its events has that shape. Events with no
+Every typed gene-TE chimera counts. A pair gets one row per shape
+(chimera_type, chimera_status, replaces_gene_exons); found_by / n_screens
+name the screens that called the PAIR in any shape, and shape_found_by /
+shape_n_screens the screens with an event of this row's exact shape.
+Events with no
 chimera_type (untyped chimeric-read events) are left out of this file
 (logged), like far chimeric-read pairs.
 
@@ -299,7 +304,7 @@ OUT_COLUMNS = [
     "te_subfamily", "te_family", "te_class",
     "te_position", "te_gene_distance_bp", "te_orientation",
     "te_mappability", "te_mappability_bin",
-    "found_by", "n_screens",
+    "found_by", "n_screens", "shape_found_by", "shape_n_screens",
     "evidence_score",
     "screen_evidence", "n_screen_evidence",
     "corroboration", "n_corroboration",
@@ -596,7 +601,8 @@ def main():
 
         reads = p["cr_reads"] + p["sj_reads"]
         samples = max(p["cr_max_samples"], p["sj_max_samples"])
-        score = math.log2(reads + 1) + samples / 2 + 2 * in_assembly
+        # in_assembly is replaced by the pair-level flag below.
+        score = math.log2(reads + 1) + samples / 2
 
         rows.append({
             "gene_id": gene, "te_id": te,
@@ -612,9 +618,9 @@ def main():
             "te_orientation": te_orientation,
             "te_mappability": te_map.get(te, (".", "."))[0],
             "te_mappability_bin": te_map.get(te, (".", "."))[1],
-            "found_by": found_by,
-            "n_screens": n_screens,
-            "evidence_score": round(score, 2),
+            "shape_found_by": found_by,
+            "shape_n_screens": n_screens,
+            "evidence_score": score,
             "screen_evidence": ",".join(screen_evidence) or ".",
             "n_screen_evidence": len(screen_evidence),
             "corroboration": ",".join(corroboration) or ".",
@@ -647,6 +653,23 @@ def main():
                 if p["sj_reads"] + p["sj_multi_reads"] > 0 else "."),
             "sj_max_overhang": p["sj_max_overhang"] if in_sj else ".",
         })
+
+    # found_by / n_screens count the screens that called this gene-TE PAIR
+    # in any shape; shape_found_by / shape_n_screens only those that agree on
+    # this row's exact type, status and replaces_gene_exons. The screens see
+    # different parts of a transcript (one junction, or the whole assembled
+    # model), so they often type the same chimera differently; requiring the
+    # exact shape would hide most cross-screen support. The assembly bonus in
+    # evidence_score follows the pair too.
+    pair_screens = {}
+    for r in rows:
+        pair_screens.setdefault((r["gene_id"], r["te_id"]), set()).update(
+            r["shape_found_by"].split("+"))
+    for r in rows:
+        screens = pair_screens[(r["gene_id"], r["te_id"])]
+        r["found_by"] = "+".join(s for s in ("cr", "assembly", "sj") if s in screens)
+        r["n_screens"] = len(screens)
+        r["evidence_score"] = round(r["evidence_score"] + 2 * ("assembly" in screens), 2)
 
     # One TE copy, several genes, assembly only: StringTie can join the exons
     # of upstream (often paralogous) genes, through multi-mapped reads, to a

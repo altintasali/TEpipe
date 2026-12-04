@@ -189,11 +189,13 @@ check(ia.get("found_by") == "sj" and ia.get("chimera_status") == "annotated",
       f"chimera_status={ia.get('chimera_status')!r}")
 ti = shape.get(("GENE1", "TE_INTRON", "novel"), {})
 ta = shape.get(("GENE1", "TE_INTRON", "annotated"), {})
-check(ti.get("found_by") == "cr+sj" and ti.get("sj_reads") == "7"
-      and ta.get("found_by") == "sj" and ta.get("sj_reads") == "5000",
+check(ti.get("shape_found_by") == "cr+sj" and ti.get("sj_reads") == "7"
+      and ta.get("shape_found_by") == "sj" and ta.get("sj_reads") == "5000"
+      and ti.get("found_by") == ta.get("found_by") == "cr+sj",
       f"a novel and an annotated call of one pair are two rows, each with its "
-      f"own reads; got novel found_by={ti.get('found_by')!r} sj_reads="
-      f"{ti.get('sj_reads')!r}, annotated found_by={ta.get('found_by')!r} "
+      f"own reads and shape_found_by, sharing the pair's found_by; got novel "
+      f"shape_found_by={ti.get('shape_found_by')!r} sj_reads="
+      f"{ti.get('sj_reads')!r}, annotated shape_found_by={ta.get('shape_found_by')!r} "
       f"sj_reads={ta.get('sj_reads')!r}")
 log = open(f"{T}/ev.log").read()
 check("0 gene-TE pair(s) left out" in log,

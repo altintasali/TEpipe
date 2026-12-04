@@ -82,10 +82,15 @@ want = {
     ("G_TERM", "TE_T"): ("1", "assembly", "annotated"),
     ("G_SPLICE", "TE_S"): ("1", "sj", "annotated"),
     ("G_ANTI", "TE_A"): ("1", "assembly", "antisense"),
-    # a novel and an annotated call of one pair: two rows
-    ("G_MIX", "TE_M", "novel"): ("1", "sj", "novel"),
-    ("G_MIX", "TE_M", "annotated"): ("1", "assembly", "annotated"),
+    # a novel and an annotated call of one pair: two rows, each with its
+    # own shape_found_by; found_by / n_screens count the pair
+    ("G_MIX", "TE_M", "novel"): ("2", "assembly+sj", "novel"),
+    ("G_MIX", "TE_M", "annotated"): ("2", "assembly+sj", "annotated"),
 }
+shape_want = {("G_MIX", "TE_M", "novel"): "sj", ("G_MIX", "TE_M", "annotated"): "assembly"}
+for k, found in shape_want.items():
+    got = (cand.get(k) or {}).get("shape_found_by")
+    check(got == found, f"{k}: want shape_found_by={found}; got {got!r}")
 for pair, (n, found, status) in want.items():
     r = cand.get(pair if len(pair) == 3 else (*pair, status))
     check(r is not None, f"{pair} has a typed chimera call and must be a candidate")
