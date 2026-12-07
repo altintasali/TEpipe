@@ -48,14 +48,23 @@ if ! python3 workflow/scripts/classify_chimera_assembly.py \
   echo "ERROR: classify_chimera_assembly.py failed"; cat "$T/log"; exit 1
 fi
 col() { awk -F'\t' -v id="$1" -v c="$2" 'NR==1{for(i=1;i<=NF;i++) if($i==c) k=i; next} $1==id{print $k}' "$T/out.tsv"; }
+# every row of a transcript (one per TE-carrying exon), "type:status/te"
+# sorted and ";"-joined
 check() {
-  got="$(col "$1" chimera_type):$(col "$1" chimera_status)/$(col "$1" te_id)"
+  got=$(awk -F'\t' -v id="$1" 'NR==1{for(i=1;i<=NF;i++) h[$i]=i; next}
+        $1==id{print $h["chimera_type"]":"$h["chimera_status"]"/"$h["te_id"]}' "$T/out.tsv" \
+        | sort | paste -sd';')
   [ "$got" = "$2" ] || { echo "ERROR: $1 gave '$got', expected '$2'"; cat "$T/out.tsv"; FAIL=1; }
 }
-check T_ANN te_exonized:annotated/TE_IN
-check T_NEW te_exonized:novel/TE_INTRON
+# every TE-carrying exon is its own row
+check T_ANN 'te_exonized:annotated/TE_EXT;te_exonized:annotated/TE_IN'
+# exon 3 (TE_EXT in its annotated part) is reached by skipping exon 2: a new
+# splice, so novel (as T_ADJ below)
+check T_NEW 'te_exonized:novel/TE_EXT;te_exonized:novel/TE_INTRON'
 check T_EXT te_exonized:novel/TE_EXT
-check T_BOTH te_exonized:novel/TE_INTRON
+# the new splice between exon 2 and the TE_INTRON exon is TE_INTRON's: exon
+# 2, whose TE is annotated sequence, stays annotated
+check T_BOTH 'te_exonized:annotated/TE_IN;te_exonized:novel/TE_INTRON'
 # T_ADJ's exon 3 holds TE_EXT in its annotated part, but T_ADJ skips exon 2,
 # so its splice into exon 3 is new: novel. The adjacent TE_ADJ (3 bp away,
 # inside the tolerance) is not among its TE hits

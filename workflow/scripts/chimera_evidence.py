@@ -146,6 +146,14 @@ counted:
                        gene's, so it needs no stranded library. Only
                        readable together with te_position -- each position
                        has its own background orientation mix.
+  te_bidirectional     yes when the same TE copy starts transcripts on BOTH
+                       strands -- a te_initiated row in the sense of one
+                       gene and an antisense te_initiated row (the
+                       transcript running opposite its gene) whose
+                       transcript strands differ: a bidirectional TE
+                       promoter (e.g. an LTR firing both ways). Set on the
+                       copy's te_initiated rows ("no" when only one strand
+                       is seen), "." on other rows or without --genes.
 
 How uniquely reads can place on the TE copy, from the reference alone
 (--te-mappability; "." when not given). Reported, never counted or
@@ -302,7 +310,7 @@ OUT_COLUMNS = [
     "gene_id", "te_id", "chimera_type", "chimera_status", "replaces_gene_exons",
     "splice_site", "splice_site_distance_bp",
     "te_subfamily", "te_family", "te_class",
-    "te_position", "te_gene_distance_bp", "te_orientation",
+    "te_position", "te_gene_distance_bp", "te_orientation", "te_bidirectional",
     "te_mappability", "te_mappability_bin",
     "found_by", "n_screens", "shape_found_by", "shape_n_screens",
     "evidence_score",
@@ -691,6 +699,23 @@ def main():
         drop.update(id(r) for r in rs
                     if r["found_by"] == "assembly" and r["te_gene_distance_bp"] > nearest)
     rows = [r for r in rows if id(r) not in drop]
+
+    # te_bidirectional: the strands a TE copy starts transcripts on, from its
+    # te_initiated rows -- the gene's strand for a sense call, the opposite
+    # one for an antisense call.
+    flip = {"+": "-", "-": "+"}
+    started = {}
+    for r in rows:
+        if r["chimera_type"] != "te_initiated" or r["gene_id"] not in gene_loci:
+            continue
+        g_strand = gene_loci[r["gene_id"]][3]
+        if g_strand in flip:
+            started.setdefault(r["te_id"], set()).add(
+                flip[g_strand] if r["chimera_status"] == "antisense" else g_strand)
+    for r in rows:
+        r["te_bidirectional"] = "."
+        if r["chimera_type"] == "te_initiated" and r["te_id"] in started:
+            r["te_bidirectional"] = "yes" if len(started[r["te_id"]]) == 2 else "no"
 
     # Highest evidence_score first; gene/te break ties so two runs of the
     # same data produce byte-identical files.

@@ -198,6 +198,7 @@ df <- data.frame(
     "TE class" = factor(candidates$te_class),
     "TE position" = factor(col_or_dot("te_position")),
     "TE orientation" = factor(col_or_dot("te_orientation")),
+    "TE bidirectional" = factor(col_or_dot("te_bidirectional")),
     "Distance" = int_or_na(col_or_dot("te_gene_distance_bp")),
     "TE mappability" = suppressWarnings(as.numeric(
         replace(col_or_dot("te_mappability"),
@@ -264,6 +265,9 @@ descriptions <- c(
           "Needs no stranded library. Read it only together with TE",
           "position -- each position has its own background mix; see the",
           "report's guide."),
+    paste("yes when this TE copy starts transcripts on both strands (a",
+          "sense te_initiated row and an antisense one): a bidirectional",
+          "TE promoter. Set on te_initiated rows only."),
     paste("Gap in bp between the TE and the gene's annotated span; 0 when",
           "the TE overlaps the gene (intronic / exonic)."),
     paste("Share of this TE copy's 50-mers STAR maps exactly once in the",

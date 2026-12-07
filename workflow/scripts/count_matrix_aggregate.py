@@ -4,14 +4,18 @@ with no gene, and TE loci
 (rules/count_matrix.smk): each sample's salmon NumReads summed per feature of
 count_matrix_reference.py's targets.tsv. Every read is counted once, on a
 gene, a chimera, a TE transcript or a TE locus, so the rows can go into one DESeq2/edgeR model
-without a read being counted twice.
+without a read being counted twice -- with one exception: a chimera model
+that carries several shapes (an assembled transcript with, say, a retained
+intron holding a TE and a TE 3' end) counts towards each of them
+(n_shared_targets), so those rows are each right but not additive.
 
 Writes:
   --out       feature x sample estimated read counts (rounded to 3 decimals;
               round them for DESeq2/edgeR), every feature of the reference,
               in the order genes, chimeras (CHIM:<chimera_id>, one per
-              chimera shape: gene:te:chimera_type:novel[:replaces_exons|
-              :keeps_exons]), TE transcripts (TETX:<te_id>), TE loci
+              chimera shape: gene:te:chimera_type:chimera_status
+              [:replaces_exons|:keeps_exons], status novel, extended or
+              antisense), TE transcripts (TETX:<te_id>), TE loci
   --features  one row per matrix row, in the same order:
               feature, kind (gene | chimera | te_transcript | te), gene_id
               (chimeras: the gene; genes: itself), gene_name, te
@@ -21,8 +25,14 @@ Writes:
               te_initiated for TE transcripts), model_sources (how the
               row's models were built: assembly, assembly_intergenic,
               junction_te_to_gene, junction_gene_to_te, junction_exonized),
+              n_shared_targets (of n_targets, how many also count towards
+              another chimera row), antisense_overlap_frac (antisense
+              rows: the highest share of a model's exonic bases on the
+              gene's exons -- an unstranded library cannot tell those
+              reads from the gene's; "." otherwise),
               and candidates.tsv.gz's chimera_status, replaces_gene_exons,
               splice_site, te_position, te_gene_distance_bp, te_orientation,
+              te_bidirectional,
               te_mappability_bin, found_by, n_screens, shape_found_by and
               evidence_score for
               the row ("." where they do not apply).
@@ -40,7 +50,7 @@ from gz_io import open_write  # noqa: E402
 
 
 CAND_COLS = ["chimera_status", "replaces_gene_exons", "splice_site", "te_position",
-             "te_gene_distance_bp", "te_orientation", "te_mappability_bin", "found_by",
+             "te_gene_distance_bp", "te_orientation", "te_bidirectional", "te_mappability_bin", "found_by",
              "n_screens", "shape_found_by", "evidence_score"]
 
 
@@ -60,7 +70,7 @@ def annotate(info, a):
     if a.gene_names:
         names = pd.read_csv(a.gene_names, sep="\t", dtype=str).set_index("gene_id").gene_name
         info["gene_name"] = info.gene_id.map(names)
-    for c in ["chimera_type", "model_sources"] + CAND_COLS:
+    for c in ["chimera_type", "model_sources", "antisense_overlap_frac"] + CAND_COLS:
         info[c] = None
     chim = info.kind == "chimera"
     # CHIM:gene:te:chimera_type:chimera_status[:tail]
@@ -76,18 +86,24 @@ def annotate(info, a):
                 info.loc[chim, c] = rows[c].values
     if a.models:
         m = pd.read_csv(a.models, sep="\t", dtype=str)
-        m["feature"] = ["TETX:" + t if g == "." else "CHIM:" + chimera_id(g, t, c, "novel", r)
-                        for g, t, c, r in zip(m.gene_id, m.te_id, m.chimera_type,
-                                              m.replaces_gene_exons)]
+        status = m.chimera_status if "chimera_status" in m else pd.Series("novel", index=m.index)
+        m["feature"] = ["TETX:" + t if g == "." else "CHIM:" + chimera_id(g, t, c, st, r)
+                        for g, t, c, st, r in zip(m.gene_id, m.te_id, m.chimera_type,
+                                                  status, m.replaces_gene_exons)]
         src = m.groupby("feature").source.agg(lambda v: ",".join(sorted(set(v))))
         has = chim | tx
         info.loc[has, "model_sources"] = info.feature[has].map(src).values
+        if "antisense_overlap_frac" in m:
+            frac = pd.to_numeric(m.antisense_overlap_frac, errors="coerce")
+            info.loc[has, "antisense_overlap_frac"] = info.feature[has].map(
+                frac.groupby(m.feature).max()).values
     if tx.any():
         info.loc[tx, "chimera_type"] = "te_initiated"
         info.loc[tx, "chimera_status"] = "novel"
     info["gene_name"] = info.gene_name.where(info.kind.isin(["gene", "chimera"]))
     cols = ["feature", "kind", "gene_id", "gene_name", "te", "te_subfamily", "te_family", "te_class",
-            "n_targets", "chimera_type", "model_sources"] + CAND_COLS
+            "n_targets", "n_shared_targets", "chimera_type", "model_sources",
+            "antisense_overlap_frac"] + CAND_COLS
     return info[cols].fillna(".")
 
 
@@ -106,9 +122,14 @@ def main():
         sys.exit("--quant and --samples differ in length")
 
     t2f = pd.read_csv(a.targets, sep="\t", dtype=str)
-    feat = t2f.set_index("target_id").feature
+    # a target can map to several features (a chimera model carrying several
+    # shapes): its reads count towards each
+    t2f["shared"] = t2f.target_id.duplicated(keep=False)
+    kind_of = t2f.drop_duplicates("target_id").set_index("target_id").kind
     order = {"gene": 0, "chimera": 1, "te_transcript": 2, "te": 3}
-    info = t2f.groupby("feature", sort=False).agg(kind=("kind", "first"), n_targets=("target_id", "size")).reset_index()
+    info = t2f.groupby("feature", sort=False).agg(
+        kind=("kind", "first"), n_targets=("target_id", "size"),
+        n_shared_targets=("shared", "sum")).reset_index()
     info["gene_id"] = [f.split(":")[1] if k == "chimera" else (f if k == "gene" else ".")
                        for f, k in zip(info.feature, info.kind)]
     info["te"] = [f.split(":")[2] if k == "chimera" else (f.split(":", 1)[1] if k == "te_transcript"
@@ -118,19 +139,22 @@ def main():
     info = annotate(info, a)
 
     cols = {}
+    by_kind = {}
     for s, q in zip(a.samples, a.quant):
         n = pd.read_csv(q, sep="\t", index_col=0, usecols=["Name", "NumReads"]).NumReads
-        missing = n.index.difference(feat.index)
+        missing = n.index.difference(kind_of.index)
         if len(missing):
             sys.exit(f"{q}: {len(missing)} targets not in {a.targets} (e.g. {missing[0]})")
-        cols[s] = n.groupby(feat.reindex(n.index).values).sum()
+        cols[s] = t2f.target_id.map(n).fillna(0).groupby(t2f.feature.values).sum()
+        by_kind[s] = n.groupby(kind_of.reindex(n.index).values).sum()
     m = pd.DataFrame(cols).reindex(info.feature).fillna(0).round(3)
     m.index.name = "feature"
     with open_write(a.out) as fh:
         m.to_csv(fh, sep="\t")
     with open_write(a.features) as fh:
         info.to_csv(fh, sep="\t", index=False)
-    tot = m.sum(axis=1).groupby(info.set_index("feature").kind).sum()
+    # each read once (shared targets once), for the shares below
+    tot = pd.DataFrame(by_kind).sum(axis=1)
     print(f"features: {info.kind.value_counts().to_dict()}")
     ct = info.chimera_type[info.kind.isin(["chimera", "te_transcript"])]
     if len(ct):

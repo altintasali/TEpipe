@@ -432,13 +432,15 @@ telocal:
     # feature the TElocal cntTables report, unfiltered.
     feature_class: TE
 
-# One count matrix for genes, novel gene-TE chimeras and TE loci, every read
+# One count matrix for genes, new gene-TE chimeras and TE loci, every read
 # counted once (results/count_matrix/). Off by default: it adds a STAR index
 # build (~30 GB on disk for mouse, deleted afterwards) and one more STAR pass
 # per sample. Needs chimera.chimeric_reads.enabled.
 count_matrix:
   enabled: false
-  # Model only the novel calls seen in at least this many samples.
+  # Model only the new calls (novel, extended, antisense te_initiated) seen
+  # in at least this many samples: junction reads, or an assembled
+  # transcript at >= chimera.assembly.merge_min_expression TPM.
   min_samples: 2
   # Longest TE exon added to a model built from a single junction (bp).
   te_exon_max: 1000

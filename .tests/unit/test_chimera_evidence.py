@@ -227,3 +227,38 @@ def test_assembly_only_pair_with_a_nearer_gene_is_left_out(tmp_path):
         h = fh.readline().rstrip("\n").split("\t")
         genes_kept = {dict(zip(h, l.rstrip("\n").split("\t")))["gene_id"] for l in fh}
     assert genes_kept == {"NEAR", "FAR_CR"}
+
+
+def test_te_bidirectional(tmp_path):
+    """A TE copy starting transcripts on both strands -- sense te_initiated
+    for one gene, an antisense te_initiated call (the transcript runs
+    opposite its gene) for another -- is a bidirectional promoter."""
+    genes = tmp_path / "genes.bed"
+    genes.write_text("chr1\t5000\t6000\tFWD\t.\t+\nchr1\t8000\t9000\tFWD2\t.\t+\n"
+                     "chr1\t20000\t21000\tONE\t.\t+\n")
+    exons = tmp_path / "exons.bed"
+    exons.write_text("chr1\t5000\t5200\tFWD\t.\t+\nchr1\t8000\t8200\tFWD2\t.\t+\n"
+                     "chr1\t20000\t20200\tONE\t.\t+\n")
+    te = tmp_path / "te.bed"
+    te.write_text("chr1\t3000\t3300\tBI\t.\t+\tfam\tLTR\tsf\n"
+                  "chr1\t18000\t18300\tUNI\t.\t+\tfam\tLTR\tsf\n")
+    j = gz(tmp_path / "j.tsv.gz", JUNCTION_HEADER
+           + "j1\tFWD\tBI\tsf\tfam\tLTR\tyes\tte_initiated\tno\t2\t5\tnovel\tno\n"
+           + "j2\tFWD2\tBI\tsf\tfam\tLTR\tyes\tte_initiated\tno\t2\t5\tantisense\t.\n"
+           + "j3\tFWD2\tBI\tsf\tfam\tLTR\tyes\tte_terminated\tno\t2\t5\tnovel\tno\n"
+           + "j4\tONE\tUNI\tsf\tfam\tLTR\tyes\tte_initiated\tno\t2\t5\tnovel\tno\n")
+    out = tmp_path / "out.tsv.gz"
+    subprocess.run([sys.executable, str(SCRIPT), "--junction", str(j),
+                    "--genes", str(genes), "--exons", str(exons), "--te", str(te), "--out", str(out)],
+                   check=True, capture_output=True)
+    with gzip.open(out, "rt") as fh:
+        h = fh.readline().rstrip("\n").split("\t")
+        rows = [dict(zip(h, l.rstrip("\n").split("\t"))) for l in fh]
+    got = {(r["gene_id"], r["te_id"], r["chimera_type"], r["chimera_status"]): r["te_bidirectional"]
+           for r in rows}
+    assert got == {
+        ("FWD", "BI", "te_initiated", "novel"): "yes",
+        ("FWD2", "BI", "te_initiated", "antisense"): "yes",
+        ("FWD2", "BI", "te_terminated", "novel"): ".",
+        ("ONE", "UNI", "te_initiated", "novel"): "no",
+    }

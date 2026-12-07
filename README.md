@@ -75,13 +75,19 @@ The sample sheet has `sample`, `fastq_1`, `fastq_2`, `strandedness` and
   column per sample, also ready for differential analysis with DESeq2 or edgeR.
 - **One matrix for genes, chimeras and TE loci** (`count_matrix.enabled`, off
   by default): `results/count_matrix/counts_matrix.tsv.gz` has a row per gene,
-  per novel chimera shape (`CHIM:<gene>:<te>:<type>:novel:replaces_exons` or
-  `:keeps_exons`), per TE-initiated transcript with no gene (`TETX:<te_id>`)
-  and per TE copy, and counts each read once. Stacking the TElocal and chimera
+  per new chimera shape (`CHIM:<gene>:<te>:<type>:<status>:replaces_exons` or
+  `:keeps_exons`; status `novel`, `extended`, or `antisense` for a transcript
+  starting in the TE and running opposite the gene), per TE-initiated
+  transcript with no gene (`TETX:<te_id>`) and per TE copy, and counts each
+  read once -- except that an assembled transcript carrying two shapes counts
+  towards both (`n_shared_targets`). Stacking the TElocal and chimera
   matrices above instead counts a chimera's reads in its gene row too.
   `features.tsv.gz` annotates each row: gene name, TE subfamily / family /
   class, and for chimera rows the classification below plus the candidate's
   TE position, distance, orientation, mappability, screens and evidence score.
+  For an antisense row, `antisense_overlap_frac` is the share of the
+  transcript on the gene's exons: on an unstranded library salmon cannot tell
+  those reads from the gene's.
 - **QC report:** `results/qc/multiqc_report.html` with alignment,
   strandedness, sample PCA/clustering, chimera summaries and tool versions.
 
@@ -111,11 +117,19 @@ annotated exon? Yes to both is `annotated`; a new splice is `novel`. Known
 splices with new TE sequence are `novel` for an internal exon (a
 `te_intron_retained` call) and `extended` for a first or last exon whose end
 runs past the annotated one into the TE: a longer UTR or an earlier start, or
-read-through and pre-mRNA stretching the assembled end. `extended` and
-`annotated` calls get no chimera row in the count matrix; their reads stay on
-the gene. The junction screens see splices only, so they never call
-`extended` or `te_intron_retained`. A `te_intron_retained` row also takes
-pre-mRNA reads that cover the intron.
+read-through and pre-mRNA stretching the assembled end. `annotated` calls get
+no chimera row in the count matrix; their reads stay on the gene. The
+junction screens see splices only, so they never call `extended` or
+`te_intron_retained`: those two rest on the assembled transcript alone. A
+`te_intron_retained` row also takes pre-mRNA reads that cover the intron.
+
+The assembly screen reports every exon of an assembled transcript that holds
+a TE, so one transcript can give several rows (a TE start, a retained intron,
+a TE in the 3' UTR). A last exon that runs past the annotated end is split:
+a TE in the annotated part is `annotated`, the TE at the new 3' end
+`extended`. `te_bidirectional` in the candidates table marks a TE copy that
+starts transcripts on both strands (a sense `te_initiated` row and an
+antisense one), e.g. an LTR promoter firing both ways.
 
 A chimera's shape is its gene, TE, type, status and `replaces_gene_exons`;
 two shapes of one gene-TE pair are separate rows in the tables and matrices.
@@ -150,8 +164,10 @@ genomes such as human and mouse. On poorly annotated TEs, or to save time, set
 `chimera.assembly.enabled: false` and keep the other two screens.
 
 **Genes, chimeras and TE loci in one count matrix.** Set
-`count_matrix.enabled: true`. TEpipe builds a transcript model for each novel
-call seen in at least `count_matrix.min_samples` samples (2 by default), maps
+`count_matrix.enabled: true`. TEpipe builds a transcript model for each new
+call (`novel`, `extended`, antisense `te_initiated`) seen in at least
+`count_matrix.min_samples` samples (2 by default): junction reads in that many
+samples, or an assembled transcript expressed there. It maps
 the reads once more with the same STAR settings, onto GENCODE + the models +
 every TE copy, and lets salmon assign each read to one of them. It costs a
 second STAR index (about 30 GB on disk for mouse, deleted afterwards) and one

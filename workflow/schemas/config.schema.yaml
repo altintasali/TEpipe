@@ -601,7 +601,7 @@ properties:
     type: object
     additionalProperties: false
     description: >-
-      One count matrix for genes, novel gene-TE chimeras and TE loci, every
+      One count matrix for genes, new gene-TE chimeras and TE loci, every
       read counted once (rules/count_matrix.smk): TEpipe's STAR alignments
       projected onto GENCODE transcripts + a model per chimera call + every
       TE locus, then one salmon EM per sample. Off by default; needs
@@ -613,8 +613,10 @@ properties:
         type: integer
         minimum: 1
         description: >-
-          Model only novel calls whose junctions were seen in at least this
-          many samples (cr_max_samples / sj_max_samples).
+          Model only new calls (novel, extended, antisense te_initiated)
+          whose junctions were seen in at least this many samples
+          (cr_max_samples / sj_max_samples), or whose assembled transcript
+          is expressed in that many.
       te_exon_max:
         type: integer
         minimum: 20

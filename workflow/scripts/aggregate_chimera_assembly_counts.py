@@ -21,6 +21,13 @@ Why this grain and not transcript_id or (gene, te) alone:
     pools isoforms that already share the same structure -- the legitimate
     unit.
 
+One assembled transcript can carry several shapes (classify_chimera_
+assembly.py reports every TE-carrying exon: e.g. a retained intron holding a
+TE and a TE in the 3' UTR). Its count then goes to EACH of its shapes -- every
+row is right for its own shape, but rows sharing a transcript are not
+additive; n_shared_transcripts in the annotation table says how many of a
+row's transcripts also count towards another row.
+
 Rows whose transcripts.tsv.gz candidate has matched_gene_id=="." and/or
 te_id=="." (an intergenic te_initiated transcript has no matched gene;
 te_only has no splice evidence) are excluded, same filter
@@ -44,7 +51,7 @@ Two outputs share the gene_te_chimera_id row key:
     alone carries no gene symbol, TE class/family/subfamily, or locus):
     gene_te_chimera_id, gene_id, gene_symbol, gene_locus, te_id, te_locus,
     te_subfamily, te_family, te_class, chimera_type, chimera_status,
-    replaces_gene_exons, n_transcripts,
+    replaces_gene_exons, n_transcripts, n_shared_transcripts,
     assembly_transcript_ids.
     te_subfamily/te_family/te_class come from the curated TE GTF (joined in
     classify_chimera_assembly.py), not from StringTie, so they are
@@ -114,13 +121,15 @@ def load_bed_loci(path):
 
 
 def load_transcript_groups(path):
-    """{transcript_id: None or (gene, te, chimera_type, chimera_status,
-    replaces_gene_exons, te_subfamily, te_family, te_class)} -- None for rows that are not real gene-TE
-    candidates (matched_gene_id or te_id == "."), same exclusion
-    chimera_evidence.py applies. Every transcript_id is still a dict key
-    (even when its value is None) so the counts-matrix pass below can tell
-    "known, filtered out" apart from "unknown id", which would mean the two
-    input files are out of sync."""
+    """{transcript_id: [(gene, te, chimera_type, chimera_status,
+    replaces_gene_exons, te_subfamily, te_family, te_class), ...]} -- one
+    entry per distinct shape the transcript carries (a transcript can have
+    several rows, one per TE-carrying exon); rows that are not real gene-TE
+    candidates (matched_gene_id or te_id == ".") are left out, same
+    exclusion chimera_evidence.py applies. Every transcript_id is still a
+    dict key (an empty list when all its rows are filtered out) so the
+    counts-matrix pass below can tell "known, filtered out" apart from
+    "unknown id", which would mean the two input files are out of sync."""
     groups = {}
     with open_read(path) as fh:
         header = fh.readline().rstrip("\n").split("\t")
@@ -130,19 +139,22 @@ def load_transcript_groups(path):
                 continue
             cols = line.rstrip("\n").split("\t")
             tid = cols[idx["transcript_id"]]
+            shapes = groups.setdefault(tid, [])
             gene = cols[idx["matched_gene_id"]]
             te = cols[idx["te_id"]]
             ctype = cols[idx["chimera_type"]]
             status = cols[idx["chimera_status"]]
             if (gene in (".", "") or te in (".", "") or ctype not in CALL_TYPES
                     or status not in CALL_KINDS):
-                groups[tid] = None
-            else:
-                groups[tid] = (
-                    gene, te, ctype, status, cols[idx["replaces_gene_exons"]],
-                    cols[idx["te_subfamily"]], cols[idx["te_family"]],
-                    cols[idx["te_class"]],
-                )
+                continue
+            info = (
+                gene, te, ctype, status, cols[idx["replaces_gene_exons"]],
+                cols[idx["te_subfamily"]], cols[idx["te_family"]],
+                cols[idx["te_class"]],
+            )
+            # two exons naming the same TE in the same shape are one shape
+            if all(info[:5] != o[:5] for o in shapes):
+                shapes.append(info)
     return groups
 
 
@@ -165,17 +177,18 @@ def aggregate(counts_path, groups):
             if tid not in groups:
                 sys.exit(f"error: transcript_id {tid!r} in {counts_path} not "
                          f"found in --transcripts -- inputs out of sync")
-            info = groups[tid]
-            if info is None:
+            shapes = groups[tid]
+            if not shapes:
                 n_excluded += 1
                 continue
-            key = info[:5]
             n_included += 1
             values = [int(v) for v in parts[1:]]
-            row = sums.setdefault(key, [0] * len(samples))
-            for i, v in enumerate(values):
-                row[i] += v
-            members.setdefault(key, []).append(tid)
+            for info in shapes:
+                key = info[:5]
+                row = sums.setdefault(key, [0] * len(samples))
+                for i, v in enumerate(values):
+                    row[i] += v
+                members.setdefault(key, []).append(tid)
     return samples, sums, members, n_included, n_excluded
 
 
@@ -205,7 +218,8 @@ def main():
     # transcript (guaranteed identical across the group -- see
     # load_transcript_groups's docstring) rather than threading a third
     # dict through aggregate().
-    te_annot = {key: groups[tids[0]][5:] for key, tids in members.items()}
+    te_annot = {key: next(i for i in groups[tids[0]] if i[:5] == key)[5:]
+                for key, tids in members.items()}
 
     os.makedirs(os.path.dirname(os.path.abspath(args.out_counts)), exist_ok=True)
     with open_write(args.out_counts) as fh:
@@ -218,7 +232,7 @@ def main():
         fh.write("gene_te_chimera_id\tgene_id\tgene_symbol\tgene_locus\tte_id\t"
                  "te_locus\tte_subfamily\tte_family\tte_class\tchimera_type\t"
                  "chimera_status\treplaces_gene_exons\t"
-                 "n_transcripts\tassembly_transcript_ids\n")
+                 "n_transcripts\tn_shared_transcripts\tassembly_transcript_ids\n")
         for key in sorted(sums):
             gene, te, ctype, status, replaces = key
             tids = sorted(members[key])
@@ -228,7 +242,8 @@ def main():
                 chimera_id(*key), gene, gene_symbol,
                 gene_loci.get(gene, "."), te, te_loci.get(te, "."),
                 te_subfamily, te_family, te_class, ctype, status, replaces,
-                str(len(tids)), ",".join(tids),
+                str(len(tids)), str(sum(len(groups[t]) > 1 for t in tids)),
+                ",".join(tids),
             ]) + "\n")
 
     print(f"{len(sums)} chimera shapes from {n_included} "

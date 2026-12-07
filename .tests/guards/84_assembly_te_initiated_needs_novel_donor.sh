@@ -49,17 +49,23 @@ if ! python3 workflow/scripts/classify_chimera_assembly.py \
   echo "ERROR: classify_chimera_assembly.py failed"; cat "$T/log"; exit 1
 fi
 col() { awk -F'\t' -v id="$1" -v c="$2" 'NR==1{for(i=1;i<=NF;i++) if($i==c) k=i; next} $1==id{print $k}' "$T/out.tsv"; }
+# every row of a transcript (one per TE-carrying exon), "type:status/te"
+# sorted and ";"-joined
 check() {
-  got="$(col "$1" chimera_type):$(col "$1" chimera_status)/$(col "$1" te_id)"
+  got=$(awk -F'\t' -v id="$1" 'NR==1{for(i=1;i<=NF;i++) h[$i]=i; next}
+        $1==id{print $h["chimera_type"]":"$h["chimera_status"]"/"$h["te_id"]}' "$T/out.tsv" \
+        | sort | paste -sd';')
   [ "$got" = "$2" ] || { echo "ERROR: $1 gave '$got', expected '$2'"; cat "$T/out.tsv"; FAIL=1; }
 }
 check T_TRUNC te_initiated:annotated/TE_IN
 # exon 2 extended upstream into TE_U, same donor: known splicing, new TE
 # sequence at the free 5' end -> extended
 check T_UP te_initiated:extended/TE_U
-check T_INIT te_initiated:novel/TE_I1
+# exon 2 (TE_IN, annotated sequence) is its own row; the new splice into it
+# is TE_I1's, so it stays annotated
+check T_INIT 'te_exonized:annotated/TE_IN;te_initiated:novel/TE_I1'
 check T_NEAR te_initiated:annotated/TE_IN
 check T_MTRUNC te_initiated:annotated/TE_M
-check T_MINIT te_initiated:novel/TE_M2
+check T_MINIT 'te_exonized:annotated/TE_M;te_initiated:novel/TE_M2'
 
 exit $FAIL

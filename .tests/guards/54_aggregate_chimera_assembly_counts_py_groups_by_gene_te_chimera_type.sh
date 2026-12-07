@@ -22,6 +22,9 @@ printf "T2\tMSTRG.2\tchr1\t+\t2\t1\t100\t1\t50\tTE_A\tL1PA2\tL1\tLINE\t1\tTE_A\t
 # own row, proving the grouping key is 3-way (gene, te, chimera_type), not
 # just (gene, te).
 printf "T3\tMSTRG.3\tchr1\t+\t3\t1\t150\t60\t100\tTE_A\tL1PA2\tL1\tLINE\t2\tTE_A\tGENE1\t+\tGENE1\tyes\tte_exonized\tnovel\tno\n" >> "$T/transcripts.tsv"
+# T3 also carries a second shape (a TE in its last exon): its counts go to
+# BOTH rows, and each row says it shares a transcript.
+printf "T3\tMSTRG.3\tchr1\t+\t3\t1\t150\t120\t150\tTE_D\tB2\tB2\tSINE\t3\tTE_D\tGENE1\t+\tGENE1\tyes\tte_terminated\tannotated\tno\n" >> "$T/transcripts.tsv"
 # T4: matched_gene_id=="." (te_initiated_intergenic) -- not a real gene-TE
 # candidate, must be excluded entirely.
 printf "T4\tMSTRG.4\tchr1\t+\t2\t1\t100\t1\t50\tTE_B\tAluYa5\tAlu\tSINE\t1\tTE_B\t.\t.\t\tNA\tte_initiated\tnovel\tno\n" >> "$T/transcripts.tsv"
@@ -62,13 +65,13 @@ if ! python3 workflow/scripts/aggregate_chimera_assembly_counts.py \
   echo "ERROR: aggregate_chimera_assembly_counts.py failed"; cat "$T/aggregate.log"; FAIL=1
 else
   n_rows=$(($(wc -l < "$T/counts_out.tsv") - 1))
-  if [ "$n_rows" != "3" ]; then
-    echo "ERROR: expected 3 counts-matrix rows (T1+T2 summed, T3 its own row, T5 its own row -- T4/T6 excluded), got $n_rows"
+  if [ "$n_rows" != "4" ]; then
+    echo "ERROR: expected 4 counts-matrix rows (T1+T2 summed, T3's two shapes, T5 its own row -- T4/T6 excluded), got $n_rows"
     cat "$T/counts_out.tsv"; FAIL=1
   fi
   n_annot_rows=$(($(wc -l < "$T/annotation_out.tsv") - 1))
-  if [ "$n_annot_rows" != "3" ]; then
-    echo "ERROR: expected 3 annotation rows, got $n_annot_rows"
+  if [ "$n_annot_rows" != "4" ]; then
+    echo "ERROR: expected 4 annotation rows, got $n_annot_rows"
     cat "$T/annotation_out.tsv"; FAIL=1
   fi
 
@@ -82,6 +85,17 @@ else
   if [ "$got" != "3	4" ]; then
     echo "ERROR: GENE1:TE_A:te_exonized:novel:keeps_exons (same gene+te as te_initiated, different chimera_type) must stay a separate row with T3's own counts 3/4, got '$got'"
     cat "$T/counts_out.tsv"; FAIL=1
+  fi
+
+  got=$(awk -F'\t' '$1=="GENE1:TE_D:te_terminated:annotated:keeps_exons"{print $2"\t"$3}' "$T/counts_out.tsv")
+  if [ "$got" != "3	4" ]; then
+    echo "ERROR: T3's second shape (GENE1:TE_D:te_terminated:annotated) must get T3's counts 3/4 too, got '$got'"
+    cat "$T/counts_out.tsv"; FAIL=1
+  fi
+  got=$(awk -F'\t' '$1~/^GENE1:TE_[AD]:te_(exonized|terminated)/{print $14"\t"$15}' "$T/annotation_out.tsv" | sort -u)
+  if [ "$got" != "1	T3" ]; then
+    echo "ERROR: both of T3's rows must report n_shared_transcripts 1, got '$got'"
+    cat "$T/annotation_out.tsv"; FAIL=1
   fi
 
   got=$(awk -F'\t' '$1=="GENE2:TE_C:te_terminated:novel:keeps_exons"{print $2"\t"$3}' "$T/counts_out.tsv")
@@ -102,8 +116,8 @@ else
   # (2 for the summed te_initiated group), and traceability back to the
   # source transcript_ids.
   got=$(awk -F'\t' '$1=="GENE1:TE_A:te_initiated:novel:keeps_exons"{print $2"\t"$3"\t"$4"\t"$5"\t"$6"\t"$7"\t"$8"\t"$9\
-        "\t"$10"\t"$11"\t"$12"\t"$13"\t"$14}' "$T/annotation_out.tsv")
-  want="GENE1	SymbolOne	chr1:1000-2000	TE_A	chr1:2100-2400	L1PA2	L1	LINE	te_initiated	novel	no	2	T1,T2"
+        "\t"$10"\t"$11"\t"$12"\t"$13"\t"$14"\t"$15}' "$T/annotation_out.tsv")
+  want="GENE1	SymbolOne	chr1:1000-2000	TE_A	chr1:2100-2400	L1PA2	L1	LINE	te_initiated	novel	no	2	0	T1,T2"
   if [ "$got" != "$want" ]; then
     echo "ERROR: GENE1:TE_A:te_initiated:novel:keeps_exons annotation row wrong."
     echo "  want: $want"

@@ -10,7 +10,8 @@ spliced read and never reaches Chimeric.out.junction -- this script catches
 that case instead, using StringTie's assembled transcript structure.
 
 Method: for every multi-exon transcript in the merged StringTie GTF, exons
-are ordered 5'->3' by the transcript's own strand, then, in priority order:
+are ordered 5'->3' by the transcript's own strand, and every exon that holds
+a TE is its own event (one output row each), typed by where it sits:
   1. the transcript's TSS falls inside a TE overlapping the first exon (see
      --require-tss-in-te below), and the first exon also overlaps an
      ANNOTATED transcript's first exon (--first-exons) -> a TE promoter the
@@ -27,7 +28,7 @@ are ordered 5'->3' by the transcript's own strand, then, in priority order:
      te_initiated calls in testing.
   3. TSS-in-TE as above, no downstream exon matches any annotated gene ->
      te_initiated_intergenic (a fully novel, TE-driven transcript)
-  4. (else) last exon overlaps a TE, an earlier exon matches an annotated
+  4. last exon overlaps a TE, an earlier exon matches an annotated
      gene -> te_terminated (TE-overlapping last exon with no matching gene
      is not a real chimera -- nothing to terminate -- and is skipped);
      but if the TE (its part inside that last exon) lies inside an
@@ -41,21 +42,28 @@ are ordered 5'->3' by the transcript's own strand, then, in priority order:
      annotated_exon_extended_into_te. te_terminated needs the splice into
      the last exon to be new: annotated-acceptor extensions made most of
      the assembly screen's false te_terminated calls in testing.
-  5. (else) an internal exon (not first, not last) overlaps a TE with bases
+     A last exon entered at an annotated splice is split in two
+     (last_exon_parts): TEs that are annotated exon sequence (a TE in the
+     annotated 3' UTR, named nearest the acceptor) and TEs with new sequence
+     past the annotated end (named nearest the transcript's 3' end, the TE
+     that supplies the new end) -- each part its own row.
+  5. each internal exon (not first, not last) that overlaps a TE with bases
      that are not annotated exon sequence on the transcript's strand, and
-     some other exon matches an annotated gene -> te_exonized. When every
-     TE-overlapping internal exon only has its TE inside annotated exons
-     (an ordinary annotated exon that contains a TE) ->
+     some other exon matches an annotated gene -> te_exonized (or
+     te_intron_retained, below); an internal exon whose TE is all inside
+     annotated exons (an ordinary annotated exon that contains a TE) ->
      annotated_internal_exon_embedded_te, the internal counterpart of 1. and 4.
   Last and internal exons must overlap the TE itself: the breakpoint
   tolerance applies to the TSS (first exon) only. With +/- tolerance an
   exon ending a few bp before a TE counted as TE-derived; that, and
   annotated internal exons containing a TE, made most of the assembly
   screen's false te_exonized calls in testing.
-A transcript whose first exon overlaps a TE (and clears the TSS-in-TE gate)
-never falls through to the te_terminated/te_exonized checks even if a later
-exon also touches a TE -- first-exon evidence takes priority; this only
-matters for the rare transcript with TEs at both ends.
+A transcript can so give several rows (one per TE-carrying exon or
+last-exon part); downstream they are grouped by gene, TE and shape like any
+other event. Earlier versions kept one event per transcript, checking the
+first exon, then the last, then the internal ones: on a simulation a TE in
+the 3' UTR then hid 42 of 100 retained introns holding a TE. Within one exon
+(or part) one TE is named (order_te_hits); the rest are in te_hits_all.
 
 --require-tss-in-te (config chimera.assembly.require_tss_in_te, default
 true): by default, a first-exon TE overlap only counts toward
@@ -64,8 +72,7 @@ transcript's own TSS (not just any part of its first exon) falls inside the
 TE interval, +/- --breakpoint-tolerance. Without this, an ordinary gene with
 a TE anywhere in its 5' UTR is indistinguishable from a real TE-driven
 promoter. When a first-exon TE hit exists but fails the TSS gate, it is
-treated exactly as if the first exon had no TE hit at all (falls through to
-the te_terminated/te_exonized checks). Pass --no flag (omit the flag) to
+treated exactly as if the first exon had no TE hit at all. Pass --no flag (omit the flag) to
 restore the looser any-overlap behavior.
 
 TE orientation: every classified row reports te_strand and
@@ -333,7 +340,93 @@ def load_introns(path):
     return out
 
 
-def te_exon_status(ex, k, chrom, strand, te_seg, introns, exons_track, tol):
+def splices_annotated(ex, k, chrom, introns, tol, skip=()):
+    """True when every splice joining exon ex[k] (transcript order) to its
+    neighbours is an annotated GTF intron, +/- tol on both ends (assembled
+    exon ends can differ from the annotated ones by a few bp). Splices to
+    the neighbours whose indices are in `skip` are not asked about."""
+    chrom_introns = introns.get(chrom, [])
+
+    def annotated_intron(i_s, i_e):
+        i = bisect.bisect_left(chrom_introns, (i_s - tol,))
+        while i < len(chrom_introns) and chrom_introns[i][0] <= i_s + tol:
+            if abs(chrom_introns[i][1] - i_e) <= tol:
+                return True
+            i += 1
+        return False
+
+    for j in (k - 1, k + 1):
+        if 0 <= j < len(ex) and j not in skip:
+            a, b = sorted([ex[j], ex[k]])
+            if not annotated_intron(a[1], b[0]):
+                return False
+    return True
+
+
+def last_exon_parts(hits, ex, chrom, strand, gene_strand, exons_track, introns,
+                    tol):
+    """The last exon's TE hits (ordered nearest the splice acceptor first)
+    split into the parts that each name one TE.
+
+    A last exon entered at a NEW splice is one part: the gene splicing into
+    a TE, named by the TE nearest the acceptor. A last exon entered at an
+    annotated splice (sense to the gene) is the gene's own last exon with
+    possibly a longer 3' end, and has up to two parts:
+      annotated part  TEs that are all annotated exon sequence (a TE in the
+                      annotated 3' UTR), nearest the acceptor first
+                      -> te_terminated annotated
+      new part        TEs with new sequence past the annotated end, the TE
+                      nearest the transcript's 3' end first: the TE that
+                      supplies the new end -> te_terminated extended
+    Naming only the TE nearest the acceptor hid the extension: on a
+    simulation, 87 of 100 read-through extensions into a TE named a TE in
+    the annotated UTR or one nearer the gene instead."""
+    if (gene_strand != strand or not introns
+            or not splices_annotated(ex, len(ex) - 1, chrom, introns, tol)):
+        return [hits]
+    last_s, last_e = ex[-1]
+    old, new = [], []
+    for h in hits:
+        n = novel_te_bases(h[0], h[1], last_s, last_e, exons_track, chrom, strand)
+        (new if n > tol else old).append(h)
+    if new:
+        new = order_te_hits(new, last_s, last_e, strand,
+                            anchor=last_s if strand == "-" else last_e, tol=tol,
+                            by_distance=True)
+    return [p for p in (old, new) if p]
+
+
+def last_exon_label(hits, last_s, last_e, strand, last_exons_track, exons_track,
+                    chrom, tol):
+    """The screen's label for a last-exon part (hits): the 3' counterpart of
+    annotated_promoter_embedded_te when a TE sits INSIDE a same-strand
+    annotated last exon (the TE portion within this transcript's last exon
+    overlaps it) -- the gene's ordinary 3' end with a TE in its UTR, not a
+    new TE-terminated transcript. Not merely the transcript's last exon
+    overlapping one: testing exon overlap alone swept 82% of te_terminated
+    calls into this class on a real run, vs 43% with the TE in an ordinary
+    UTR. A transcript that runs PAST an annotated exon's end into a TE is
+    told apart by its splice acceptor instead: an annotated acceptor is the
+    annotation's own splicing with a longer 3' end
+    (annotated_exon_extended_into_te), a new one a splice into the TE
+    (te_terminated)."""
+    if last_exons_track is not None:
+        for ts_, te_, _ex in hits:
+            seg_s = max(ts_, last_s - tol)
+            seg_e = min(te_, last_e + tol)
+            if seg_e <= seg_s:
+                continue
+            if any(h[2][2] == strand for h in overlapping(
+                    last_exons_track, chrom, seg_s, seg_e)):
+                return ANNOTATED_TERMINAL_EXON
+    if annotated_splice_site(last_s, last_e, strand, exons_track, chrom, tol,
+                             "acceptor"):
+        return ANNOTATED_EXON_EXTENSION
+    return "te_terminated"
+
+
+def te_exon_status(ex, k, chrom, strand, te_seg, introns, exons_track, tol,
+                   te_exons=()):
     """chimera_status (and, for a retained intron, the type) of the TE exon
     ex[k] (transcript order) of a sense gene-TE call, by two questions:
       1. is every splice joining it to its neighbours an annotated intron?
@@ -345,26 +438,20 @@ def te_exon_status(ex, k, chrom, strand, te_seg, introns, exons_track, tol):
                                       spans a whole annotated intron the TE
                                       lies in (te_intron_retained)
       yes to 1, no to 2, first or last exon -> extended (the exon's free end
-                                      runs past the annotated one into the TE)"""
+                                      runs past the annotated one into the TE)
+    te_exons: indices of the transcript's other TE-carrying exons (each its
+    own row). When this exon's TE is all annotated exon sequence, a new
+    splice to one of them is that exon's event, not this one's: it is not
+    asked about, so an annotated TE exon next to a new TE exon stays
+    annotated instead of being called novel a second time."""
     s, e = ex[k]
     chrom_introns = introns.get(chrom, [])
-
-    def annotated_intron(i_s, i_e):
-        # +/- tol on both ends: assembled exon ends can differ from the
-        # annotated ones by a few bp
-        i = bisect.bisect_left(chrom_introns, (i_s - tol,))
-        while i < len(chrom_introns) and chrom_introns[i][0] <= i_s + tol:
-            if abs(chrom_introns[i][1] - i_e) <= tol:
-                return True
-            i += 1
-        return False
-
-    for j in (k - 1, k + 1):
-        if 0 <= j < len(ex):
-            a, b = sorted([ex[j], ex[k]])
-            if not annotated_intron(a[1], b[0]):
-                return "novel", False
-    if novel_te_bases(te_seg[0], te_seg[1], s, e, exons_track, chrom, strand) <= tol:
+    annotated_te = novel_te_bases(te_seg[0], te_seg[1], s, e, exons_track, chrom,
+                                  strand) <= tol
+    if not splices_annotated(ex, k, chrom, introns, tol,
+                             skip=te_exons if annotated_te else ()):
+        return "novel", False
+    if annotated_te:
         return "annotated", False
     if 0 < k < len(ex) - 1:
         i = bisect.bisect_left(chrom_introns, (s,))
@@ -506,33 +593,21 @@ def main():
             anchor=last_e if strand == "-" else last_s, tol=tol,
             by_distance=True)
 
-        chimera_type = te_rank = None
-        te_id = te_fam = te_cls = te_strand = "."
-        te_hits_all = []
-        matched_gene_id = matched_gene_strand = "."
-        gene_hits_all = []
-        te_exon_s = te_exon_e = None
-        te_bounds = te_seg = None
+        # Every exon holding a TE is its own event (one row each), so a
+        # transcript with a TE at its start, in a retained intron and in its
+        # 3' UTR reports all three. events: (rank, hits ordered with the TE
+        # to name first, label, gene match).
+        events = []
 
         if te_first_hits_init:
-            te_id, _, te_strand, te_fam, te_cls, te_sub = te_first_hits_init[0][2]
-            te_hits_all = sorted({h[2][0] for h in te_first_hits_init})
-            te_rank = 1
-            te_exon_s, te_exon_e = first_s, first_e
-            te_seg = te_first_hits_init[0][:2]
-            matched_gene_id, matched_gene_strand, gene_hits_all = find_gene_match(
-                ex, te_rank, exons_track, chrom, tol, strand
-            )
-            first_exon_hits = overlapping(
-                first_exons_track, chrom, first_s - tol, first_e + tol
-            )
-            if first_exon_hits:
+            gene = find_gene_match(ex, 1, exons_track, chrom, tol, strand)
+            if overlapping(first_exons_track, chrom, first_s - tol, first_e + tol):
                 # First exon lines up with a KNOWN transcript's own first
                 # exon -- an annotated promoter with an embedded TE, not a
                 # novel TE-driven transcript.
-                chimera_type = ANNOTATED_PROMOTER
-            elif matched_gene_id == ".":
-                chimera_type = "te_initiated_intergenic"
+                label = ANNOTATED_PROMOTER
+            elif gene[0] == ".":
+                label = "te_initiated_intergenic"
             elif annotated_splice_site(first_s, first_e, strand, exons_track,
                                        chrom, tol, "donor"):
                 # The TE first exon leaves at an annotated donor: the
@@ -540,135 +615,94 @@ def main():
                 # 5'-truncated assembly of the gene starting in an annotated
                 # internal exon that holds a TE, not a TE-initiated
                 # transcript (its junction out of the TE is new).
-                chimera_type = ANNOTATED_EXON_EXTENSION
+                label = ANNOTATED_EXON_EXTENSION
             else:
-                chimera_type = "te_initiated"
-        elif te_last_hits:
-            te_id, _, te_strand, te_fam, te_cls, te_sub = te_last_hits[0][2]
-            te_bounds = te_seg = te_last_hits[0][:2]
-            te_hits_all = sorted({h[2][0] for h in te_last_hits})
-            te_rank = n_exons
-            te_exon_s, te_exon_e = last_s, last_e
-            matched_gene_id, matched_gene_strand, gene_hits_all = find_gene_match(
-                ex, te_rank, exons_track, chrom, tol, strand
-            )
-            if matched_gene_id != ".":
-                # The 3' counterpart of annotated_promoter_embedded_te: a
-                # last exon that lines up with a KNOWN transcript's own last
-                # exon (same strand) is the gene's ordinary 3' end with a TE
-                # in its UTR, not a new TE-terminated transcript.
-                #
-                # The TE itself must sit INSIDE a same-strand annotated last
-                # exon (the TE portion within this transcript's last exon
-                # overlaps it) -- not merely the transcript's last exon
-                # overlapping one. (Testing exon overlap alone swept 82% of
-                # te_terminated calls into this class on a real run, vs 43%
-                # with the TE in an ordinary UTR.) A transcript that runs PAST
-                # an annotated exon's end into a TE is told apart by its
-                # splice acceptor instead: an annotated acceptor is the
-                # annotation's own splicing with a longer 3' end
-                # (annotated_exon_extended_into_te), a new one a splice into
-                # the TE (te_terminated).
-                annotated_last = False
-                if last_exons_track is not None:
-                    for ts_, te_, _ex in te_last_hits:
-                        seg_s = max(ts_, last_s - tol)
-                        seg_e = min(te_, last_e + tol)
-                        if seg_e <= seg_s:
-                            continue
-                        if any(h[2][2] == strand for h in overlapping(
-                                last_exons_track, chrom, seg_s, seg_e)):
-                            annotated_last = True
-                            break
-                if annotated_last:
-                    chimera_type = ANNOTATED_TERMINAL_EXON
-                elif annotated_splice_site(last_s, last_e, strand, exons_track,
-                                           chrom, tol, "acceptor"):
-                    chimera_type = ANNOTATED_EXON_EXTENSION
-                else:
-                    chimera_type = "te_terminated"
+                label = "te_initiated"
+            events.append((1, te_first_hits_init, label, gene))
 
-            # else: TE-overlapping last exon but no earlier exon matches a
-            # known gene -- nothing to terminate, not a real chimera; skip.
-        else:
-            # The first internal exon whose TE adds more than `tol` bases the
-            # annotation does not have on this strand is te_exonized; if every
-            # TE-overlapping internal exon is annotated sequence, the first
-            # one is annotated_internal_exon_embedded_te.
-            pick = None
-            for rank, (s, e) in enumerate(ex[1:-1], start=2):
-                hits = order_te_hits(overlapping(te, chrom, s, e), s, e, strand)
-                if not hits:
-                    continue
-                # more than `tol` new bases: assembled exon ends can differ
-                # from the annotated ones by a few bp
-                novel = [h for h in hits if novel_te_bases(
-                    h[0], h[1], s, e, exons_track, chrom, strand) > tol]
-                if novel:
-                    pick = (rank, s, e, novel, "te_exonized")
-                    break
-                if pick is None:
-                    pick = (rank, s, e, hits, ANNOTATED_INTERNAL_EXON)
-            if pick is not None:
-                te_rank, te_exon_s, te_exon_e, hits, chimera_type = pick
-                te_seg = hits[0][:2]
-                te_id, _, te_strand, te_fam, te_cls, te_sub = hits[0][2]
-                te_hits_all = sorted({h[2][0] for h in hits})
-                matched_gene_id, matched_gene_strand, gene_hits_all = find_gene_match(
-                    ex, te_rank, exons_track, chrom, tol, strand
-                )
+        if te_last_hits:
+            gene = find_gene_match(ex, n_exons, exons_track, chrom, tol, strand)
+            # no earlier exon matches a known gene: nothing to terminate, not
+            # a real chimera -- skipped.
+            if gene[0] != ".":
+                for part in last_exon_parts(te_last_hits, ex, chrom, strand, gene[1],
+                                            exons_track, introns, tol):
+                    events.append((n_exons, part,
+                                   last_exon_label(part, last_s, last_e, strand,
+                                                   last_exons_track, exons_track,
+                                                   chrom, tol),
+                                   gene))
 
-        if chimera_type is None:
-            continue
+        for rank, (s, e) in enumerate(ex[1:-1], start=2):
+            hits = order_te_hits(overlapping(te, chrom, s, e), s, e, strand)
+            if not hits:
+                continue
+            # more than `tol` new bases: assembled exon ends can differ
+            # from the annotated ones by a few bp. An exon whose TE is all
+            # annotated exon sequence is annotated_internal_exon_embedded_te.
+            novel = [h for h in hits if novel_te_bases(
+                h[0], h[1], s, e, exons_track, chrom, strand) > tol]
+            events.append((rank, novel or hits,
+                           "te_exonized" if novel else ANNOTATED_INTERNAL_EXON,
+                           find_gene_match(ex, rank, exons_track, chrom, tol, strand)))
 
-        strand_match = "NA"
-        if matched_gene_strand not in (".", None):
-            strand_match = "yes" if strand == matched_gene_strand else "no"
+        event_exons = {rank - 1 for rank, _, _, _ in events}
+        for te_rank, hits, chimera_type, gene in events:
+            matched_gene_id, matched_gene_strand, gene_hits_all = gene
+            te_exon_s, te_exon_e = ex[te_rank - 1]
+            te_seg = hits[0][:2]
+            te_id, _, te_strand, te_fam, te_cls, te_sub = hits[0][2]
+            te_hits_all = sorted({h[2][0] for h in hits})
 
-        # Strand rule: an assembled transcript on the strand opposite its
-        # matched gene is antisense transcription through that gene's exon,
-        # not a TE-initiated/terminated/exonized version of the gene (nor
-        # the gene's own promoter). On a real 4-sample run these were the
-        # te_initiated calls with the TE downstream of the whole gene and
-        # the te_terminated calls with it upstream.
-        if strand_match == "no" and chimera_type in (
-                "te_initiated", "te_terminated", "te_exonized",
-                ANNOTATED_PROMOTER, ANNOTATED_TERMINAL_EXON,
-                ANNOTATED_INTERNAL_EXON, ANNOTATED_EXON_EXTENSION):
-            chimera_type = ANTISENSE_TO_GENE
+            strand_match = "NA"
+            if matched_gene_strand not in (".", None):
+                strand_match = "yes" if strand == matched_gene_strand else "no"
 
-        # TE in the LAST exon: how far the named TE sits from that exon's
-        # splice acceptor (its 5' boundary). 0 = the TE takes the splice;
-        # "." for a TE in any other exon. A signal, not a filter: on a real
-        # 84-sample run, TEs 6-200 bp past the acceptor were 63-68% sense to
-        # the transcript (a TE supplying the 3' end), those beyond ~500 bp
-        # at background (a TE sitting in a long 3' UTR).
-        acceptor_distance = "."
-        if te_rank == n_exons and n_exons > 1 and te_bounds is not None:
-            acc = last_e if strand == "-" else last_s
-            b_s, b_e = te_bounds
-            acceptor_distance = (0 if b_s - tol <= acc <= b_e + tol
-                                 else min(abs(acc - b_s), abs(acc - b_e)))
-        ctype, status = shape(chimera_type, role_from_exon_rank(te_rank, n_exons))
-        # The screen's own labels pick the type; the status is decided here,
-        # by the same two questions for every type (te_exon_status). A
-        # transcript with no gene keeps novel.
-        if status in ("novel", "annotated") and matched_gene_id != "." and te_seg:
-            status, retained = te_exon_status(ex, te_rank - 1, chrom, strand, te_seg,
-                                              introns, exons_track, tol)
-            if retained:
-                ctype = "te_intron_retained"
-        rows.append([
-            tid, t["gene_id"], chrom, strand, n_exons,
-            transcript_start, transcript_end, te_exon_s, te_exon_e,
-            te_id, te_sub, te_fam, te_cls, te_strand, te_rank,
-            ",".join(te_hits_all), orientation_match(strand, te_strand),
-            matched_gene_id, matched_gene_strand, ",".join(gene_hits_all), strand_match,
-            ctype, status,
-            replaces_gene_exons_transcript(gene_exon_positions, matched_gene_id, ctype, status,
-                                           matched_gene_strand, sorted(ex), te_rank),
-            ".", ".", acceptor_distance,
-        ])
+            # Strand rule: an assembled transcript on the strand opposite its
+            # matched gene is antisense transcription through that gene's exon,
+            # not a TE-initiated/terminated/exonized version of the gene (nor
+            # the gene's own promoter). On a real 4-sample run these were the
+            # te_initiated calls with the TE downstream of the whole gene and
+            # the te_terminated calls with it upstream.
+            if strand_match == "no" and chimera_type in (
+                    "te_initiated", "te_terminated", "te_exonized",
+                    ANNOTATED_PROMOTER, ANNOTATED_TERMINAL_EXON,
+                    ANNOTATED_INTERNAL_EXON, ANNOTATED_EXON_EXTENSION):
+                chimera_type = ANTISENSE_TO_GENE
+
+            # TE in the LAST exon: how far the named TE sits from that exon's
+            # splice acceptor (its 5' boundary). 0 = the TE takes the splice;
+            # "." for a TE in any other exon. A signal, not a filter: on a real
+            # 84-sample run, TEs 6-200 bp past the acceptor were 63-68% sense to
+            # the transcript (a TE supplying the 3' end), those beyond ~500 bp
+            # at background (a TE sitting in a long 3' UTR).
+            acceptor_distance = "."
+            if te_rank == n_exons:
+                acc = last_e if strand == "-" else last_s
+                b_s, b_e = te_seg
+                acceptor_distance = (0 if b_s - tol <= acc <= b_e + tol
+                                     else min(abs(acc - b_s), abs(acc - b_e)))
+            ctype, status = shape(chimera_type, role_from_exon_rank(te_rank, n_exons))
+            # The screen's own labels pick the type; the status is decided here,
+            # by the same two questions for every type (te_exon_status). A
+            # transcript with no gene keeps novel.
+            if status in ("novel", "annotated") and matched_gene_id != ".":
+                status, retained = te_exon_status(ex, te_rank - 1, chrom, strand, te_seg,
+                                                  introns, exons_track, tol,
+                                                  event_exons - {te_rank - 1})
+                if retained:
+                    ctype = "te_intron_retained"
+            rows.append([
+                tid, t["gene_id"], chrom, strand, n_exons,
+                transcript_start, transcript_end, te_exon_s, te_exon_e,
+                te_id, te_sub, te_fam, te_cls, te_strand, te_rank,
+                ",".join(te_hits_all), orientation_match(strand, te_strand),
+                matched_gene_id, matched_gene_strand, ",".join(gene_hits_all), strand_match,
+                ctype, status,
+                replaces_gene_exons_transcript(gene_exon_positions, matched_gene_id, ctype, status,
+                                               matched_gene_strand, sorted(ex), te_rank),
+                ".", ".", acceptor_distance,
+            ])
 
     os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
     with open_write(args.out) as fh:
