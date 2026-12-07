@@ -5,9 +5,10 @@
 # te_initiated calls were 5'-truncated assemblies of ordinary transcripts:
 # StringTie started the transcript in an annotated internal exon that holds a
 # TE, so its TSS fell in the TE, and its first junction was the annotation's
-# own. A TE first exon that leaves at an ANNOTATED splice donor is now
-# annotated_exon_extended_into_te (the 5' counterpart of guard 83). A TE
-# first exon that leaves at a new donor stays te_initiated.
+# own. A TE first exon that leaves at an ANNOTATED splice donor is annotated
+# when its TE is annotated exon sequence, and extended when the exon starts
+# before the annotated one, in the TE (the 5' counterpart of guard 83). A TE
+# first exon that leaves at a new donor stays novel.
 #
 # Run on its own:   .tests/guards/84_assembly_te_initiated_needs_novel_donor.sh
 # Run all guards:   .tests/guards/run.sh
@@ -40,8 +41,9 @@ gtf() { printf 'chr1\tStringTie\texon\t%s\t%s\t.\t%s\t.\ttranscript_id "%s"; gen
   gtf T_MINIT - 11551 11690; gtf T_MINIT - 11001 11200; gtf T_MINIT - 10001 10200
 } > "$T/stringtie.gtf"
 
+fixture_introns_from_exons "$T/exons.bed" "$T/introns.tsv.gz"
 if ! python3 workflow/scripts/classify_chimera_assembly.py \
-      --gtf "$T/stringtie.gtf" --genes "$T/genes.bed" --exons "$T/exons.bed" \
+      --gtf "$T/stringtie.gtf" --annotated-introns "$T/introns.tsv.gz" --genes "$T/genes.bed" --exons "$T/exons.bed" \
       --first-exons "$T/first_exons.bed" --last-exons "$T/last_exons.bed" --te "$T/te.bed" \
       --breakpoint-tolerance 5 --require-tss-in-te --out "$T/out.tsv" > "$T/log" 2>&1; then
   echo "ERROR: classify_chimera_assembly.py failed"; cat "$T/log"; exit 1
@@ -52,7 +54,9 @@ check() {
   [ "$got" = "$2" ] || { echo "ERROR: $1 gave '$got', expected '$2'"; cat "$T/out.tsv"; FAIL=1; }
 }
 check T_TRUNC te_initiated:annotated/TE_IN
-check T_UP te_initiated:annotated/TE_U
+# exon 2 extended upstream into TE_U, same donor: known splicing, new TE
+# sequence at the free 5' end -> extended
+check T_UP te_initiated:extended/TE_U
 check T_INIT te_initiated:novel/TE_I1
 check T_NEAR te_initiated:annotated/TE_IN
 check T_MTRUNC te_initiated:annotated/TE_M

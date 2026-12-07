@@ -100,10 +100,22 @@ Every call is classified the same way by all three screens:
 
 | Column | Values | Answers |
 |---|---|---|
-| `chimera_type` | `te_initiated`, `te_exonized`, `te_terminated` (`te_only` for an unspliced assembled transcript in a TE) | what the TE does in the transcript |
-| `chimera_status` | `novel`, `annotated` (already in the GTF), `antisense` | is it new |
+| `chimera_type` | `te_initiated`, `te_exonized`, `te_terminated`; from assembly also `te_intron_retained` (the TE lies in an intron kept between two GTF splices) and `te_only` (an unspliced transcript in a TE) | what the TE does in the transcript |
+| `chimera_status` | `novel`, `extended`, `annotated`, `antisense` | is it new (below) |
 | `replaces_gene_exons` | `yes`, `no` | does the TE take the place of gene exons (skipping the gene's first exons, internal ones or last ones), or is every gene exon kept |
 | `splice_site` | `in_te`, `near_te` | is the splice joining the TE side to the gene inside the TE, or in the same new exon a few hundred bp away |
+
+`chimera_status` asks two questions about the TE exon: is every splice
+joining it to the gene a GTF intron, and is its TE sequence already in an
+annotated exon? Yes to both is `annotated`; a new splice is `novel`. Known
+splices with new TE sequence are `novel` for an internal exon (a
+`te_intron_retained` call) and `extended` for a first or last exon whose end
+runs past the annotated one into the TE: a longer UTR or an earlier start, or
+read-through and pre-mRNA stretching the assembled end. `extended` and
+`annotated` calls get no chimera row in the count matrix; their reads stay on
+the gene. The junction screens see splices only, so they never call
+`extended` or `te_intron_retained`. A `te_intron_retained` row also takes
+pre-mRNA reads that cover the intron.
 
 A chimera's shape is its gene, TE, type, status and `replaces_gene_exons`;
 two shapes of one gene-TE pair are separate rows in the tables and matrices.

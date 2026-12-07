@@ -110,13 +110,18 @@ COLUMNS = [
      "str"),
     ("chimera_type", "Type",
      "What the TE does in the transcript: te_initiated (the transcript "
-     "starts in the TE), te_exonized (the TE is an internal exon) or "
-     "te_terminated (the transcript ends in the TE). One row per shape: "
+     "starts in the TE), te_exonized (the TE is a new internal exon), "
+     "te_intron_retained (the TE lies in an intron kept between two "
+     "annotated splices; assembly only) or te_terminated (the transcript "
+     "ends in the TE). One row per shape: "
      "two shapes of one gene-TE pair are separate rows.", "str"),
     ("chimera_status", "Status",
-     "novel (a new TE-containing transcript), annotated (the reference "
-     "annotation already has it) or antisense (the TE joined to the "
-     "gene's exon on the opposite strand). See the guide.", "str"),
+     "novel (a new splice joins the TE exon to the gene, or an internal "
+     "exon carries new TE sequence), extended (known splices, but the "
+     "first or last exon runs past its annotated end into the TE; "
+     "assembly only), annotated (the reference annotation already has "
+     "it) or antisense (the TE joined to the gene's exon on the opposite "
+     "strand). See the guide.", "str"),
     ("replaces_gene_exons", "Replaces exons",
      "yes: the TE takes the place of gene exons -- a TE promoter that "
      "skips the gene's first exon(s), a TE exon standing in for internal "

@@ -5,9 +5,9 @@
 # false novel calls were te_terminated calls whose TE-bearing last exon starts
 # at an ANNOTATED splice acceptor and simply runs on into a TE: read-through
 # past the gene end, intron retention, a longer 3' UTR. Their splicing is the
-# annotation's, so they are now annotated_exon_extended_into_te (counted as
-# annotated, like an annotated_splice junction). A TE-terminated transcript
-# with a novel acceptor stays te_terminated.
+# annotation's, so they get chimera_status extended (kept apart from novel;
+# no chimera row in the count matrix). A TE-terminated transcript with a
+# novel acceptor stays novel.
 #
 # Run on its own:   .tests/guards/83_assembly_te_terminated_needs_novel_acceptor.sh
 # Run all guards:   .tests/guards/run.sh
@@ -39,13 +39,14 @@ gtf() { printf 'chr1\tStringTie\texon\t%s\t%s\t.\t%s\t.\ttranscript_id "%s"; gen
   # T_UTR: GENE3's annotated transcript, TE inside its annotated last exon (control)
   gtf T_UTR + 20001 20200; gtf T_UTR + 21001 21200
   # minus strand: annotated last exon [10000,10200) read through to TE_M
-  gtf T_MRT - 12001 12200; gtf T_MRT - 9551 10200
+  gtf T_MRT - 12001 12200; gtf T_MRT - 11001 11200; gtf T_MRT - 9551 10200
   # minus strand: new acceptor (exon end 10800) inside TE_M2
   gtf T_MTERM - 12001 12200; gtf T_MTERM - 11001 11200; gtf T_MTERM - 10501 10800
 } > "$T/stringtie.gtf"
 
+fixture_introns_from_exons "$T/exons.bed" "$T/introns.tsv.gz"
 if ! python3 workflow/scripts/classify_chimera_assembly.py \
-      --gtf "$T/stringtie.gtf" --genes "$T/genes.bed" --exons "$T/exons.bed" \
+      --gtf "$T/stringtie.gtf" --annotated-introns "$T/introns.tsv.gz" --genes "$T/genes.bed" --exons "$T/exons.bed" \
       --first-exons "$T/first_exons.bed" --last-exons "$T/last_exons.bed" --te "$T/te.bed" \
       --breakpoint-tolerance 5 --require-tss-in-te --out "$T/out.tsv" > "$T/log" 2>&1; then
   echo "ERROR: classify_chimera_assembly.py failed"; cat "$T/log"; exit 1
@@ -55,19 +56,21 @@ check() {
   got="$(col "$1" chimera_type):$(col "$1" chimera_status)/$(col "$1" te_id)"
   [ "$got" = "$2" ] || { echo "ERROR: $1 gave '$got', expected '$2'"; cat "$T/out.tsv"; FAIL=1; }
 }
-check T_RT te_terminated:annotated/TE_DOWN
-check T_IR te_terminated:annotated/TE_I2
+# entered at the annotated acceptor, the last exon runs past its annotated
+# end into the TE: known splicing, new TE sequence at the free end -> extended
+check T_RT te_terminated:extended/TE_DOWN
+check T_IR te_terminated:extended/TE_I2
 check T_TERM te_terminated:novel/TE_I2
-check T_NEAR te_terminated:annotated/TE_DOWN
+check T_NEAR te_terminated:extended/TE_DOWN
 check T_UTR te_terminated:annotated/TE_UTR
-check T_MRT te_terminated:annotated/TE_M
+check T_MRT te_terminated:extended/TE_M
 check T_MTERM te_terminated:novel/TE_M2
 
 python3 - <<'PY' || FAIL=1
 import sys
 sys.path.insert(0, "workflow/scripts")
-from chimera_exon_context import call_kind
-assert call_kind("annotated_exon_extended_into_te") == "annotated", "new type must count as annotated"
+from chimera_exon_context import CALL_KINDS
+assert "extended" in CALL_KINDS, "extended must be a reported chimera_status"
 PY
 
 exit $FAIL

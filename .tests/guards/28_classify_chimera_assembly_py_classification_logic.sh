@@ -14,7 +14,7 @@ guard_init
 # dropped under --require-tss-in-te even though it would be te_initiated
 # without that flag).
 printf "chr1\t1000\t1200\tGENE1\t.\t+\nchr1\t20500\t20700\tGENE6\t.\t+\nchr1\t30500\t30700\tGENE7\t.\t+\n" > "$T/genes.bed"
-printf "chr1\t1000\t1200\tGENE1\t.\t+\nchr1\t2000\t2200\tGENE1\t.\t+\nchr1\t20500\t20700\tGENE6\t.\t+\nchr1\t30500\t30700\tGENE7\t.\t+\n" > "$T/exons.bed"
+printf "chr1\t1000\t1200\tGENE1\t.\t+\nchr1\t2000\t2200\tGENE1\t.\t+\nchr1\t20500\t20700\tGENE6\t.\t+\nchr1\t30000\t30200\tGENE7\t.\t+\nchr1\t30500\t30700\tGENE7\t.\t+\n" > "$T/exons.bed"
 printf "chr1\t500\t700\tTE_A\t.\t+\tL1\tLINE\tL1PA2\nchr1\t2600\t2800\tTE_B\t.\t+\tAluY\tSINE\tAluYa5\nchr1\t9000\t9100\tTE_C\t.\t+\tL2\tLINE\tL2a\nchr1\t1500\t1600\tTE_D\t.\t+\tERV1\tLTR\tMER41\nchr1\t8700\t8800\tTE_E\t.\t+\tL1\tLINE\tL1MA4\nchr1\t20150\t20250\tTE_F\t.\t+\tL1\tLINE\tL1MA5\nchr1\t30000\t30300\tTE_G\t.\t+\tERVL\tLTR\tMERVL\n" > "$T/te.bed"
 # first_exons.bed: only T7's own first-exon interval is present, so T1..T6
 # are unaffected by the annotated-promoter reclassification -- only T7
@@ -51,9 +51,10 @@ printf 'chr1\tStringTie\texon\t20500\t20700\t.\t+\t.\ttranscript_id "T6"; gene_i
 # te_initiated call).
 printf 'chr1\tStringTie\ttranscript\t30001\t30700\t.\t+\t.\ttranscript_id "T7"; gene_id "MSTRG.7";\n' >> "$T/stringtie.gtf"
 printf 'chr1\tStringTie\texon\t30001\t30200\t.\t+\t.\ttranscript_id "T7"; gene_id "MSTRG.7";\n' >> "$T/stringtie.gtf"
-printf 'chr1\tStringTie\texon\t30500\t30700\t.\t+\t.\ttranscript_id "T7"; gene_id "MSTRG.7";\n' >> "$T/stringtie.gtf"
+printf 'chr1\tStringTie\texon\t30501\t30700\t.\t+\t.\ttranscript_id "T7"; gene_id "MSTRG.7";\n' >> "$T/stringtie.gtf"
+fixture_introns_from_exons "$T/exons.bed" "$T/introns.tsv.gz"
 if ! python3 workflow/scripts/classify_chimera_assembly.py \
-      --gtf "$T/stringtie.gtf" --genes "$T/genes.bed" --exons "$T/exons.bed" \
+      --gtf "$T/stringtie.gtf" --annotated-introns "$T/introns.tsv.gz" --genes "$T/genes.bed" --exons "$T/exons.bed" \
       --first-exons "$T/first_exons.bed" --te "$T/te.bed" \
       --breakpoint-tolerance 0 --out "$T/candidates.tsv" > "$T/classify.log" 2>&1; then
   echo "ERROR: classify_chimera_assembly.py failed"; cat "$T/classify.log"; FAIL=1
@@ -88,7 +89,7 @@ fi
 # --- --require-tss-in-te: T6's TE overlaps its first exon but not the TSS,
 # so it must be dropped under this flag (unlike the default run above).
 if ! python3 workflow/scripts/classify_chimera_assembly.py \
-      --gtf "$T/stringtie.gtf" --genes "$T/genes.bed" --exons "$T/exons.bed" \
+      --gtf "$T/stringtie.gtf" --annotated-introns "$T/introns.tsv.gz" --genes "$T/genes.bed" --exons "$T/exons.bed" \
       --first-exons "$T/first_exons.bed" --te "$T/te.bed" --require-tss-in-te \
       --breakpoint-tolerance 0 --out "$T/candidates_strict.tsv" > "$T/classify_strict.log" 2>&1; then
   echo "ERROR: classify_chimera_assembly.py --require-tss-in-te failed"

@@ -40,8 +40,9 @@ gtf() { printf 'chr1\tStringTie\texon\t%s\t%s\t.\t+\t.\ttranscript_id "%s"; gene
   gtf T_BOTH 1001 1200; gtf T_BOTH 2001 2200; gtf T_BOTH 3511 3590; gtf T_BOTH 4001 4200
 } > "$T/stringtie.gtf"
 
+fixture_introns_from_exons "$T/exons.bed" "$T/introns.tsv.gz"
 if ! python3 workflow/scripts/classify_chimera_assembly.py \
-      --gtf "$T/stringtie.gtf" --genes "$T/genes.bed" --exons "$T/exons.bed" \
+      --gtf "$T/stringtie.gtf" --annotated-introns "$T/introns.tsv.gz" --genes "$T/genes.bed" --exons "$T/exons.bed" \
       --first-exons "$T/first_exons.bed" --last-exons "$T/last_exons.bed" --te "$T/te.bed" \
       --breakpoint-tolerance 5 --require-tss-in-te --out "$T/out.tsv" > "$T/log" 2>&1; then
   echo "ERROR: classify_chimera_assembly.py failed"; cat "$T/log"; exit 1
@@ -55,9 +56,10 @@ check T_ANN te_exonized:annotated/TE_IN
 check T_NEW te_exonized:novel/TE_INTRON
 check T_EXT te_exonized:novel/TE_EXT
 check T_BOTH te_exonized:novel/TE_INTRON
-# T_ADJ's exon 3 also holds TE_EXT in its annotated part: annotated, and the
-# adjacent TE_ADJ (3 bp away, inside the tolerance) is not among its TE hits
-check T_ADJ te_exonized:annotated/TE_EXT
+# T_ADJ's exon 3 holds TE_EXT in its annotated part, but T_ADJ skips exon 2,
+# so its splice into exon 3 is new: novel. The adjacent TE_ADJ (3 bp away,
+# inside the tolerance) is not among its TE hits
+check T_ADJ te_exonized:novel/TE_EXT
 case ",$(col T_ADJ te_hits_all)," in *,TE_ADJ,*)
   echo "ERROR: T_ADJ: TE_ADJ ends 3 bp before the exon and must not count as overlapping it"; FAIL=1 ;; esac
 

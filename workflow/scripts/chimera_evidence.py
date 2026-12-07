@@ -336,7 +336,7 @@ def _blank():
     }
 
 
-CALL_TYPES = ("te_initiated", "te_exonized", "te_terminated")
+CALL_TYPES = ("te_initiated", "te_exonized", "te_intron_retained", "te_terminated")
 
 
 def shape_key(gene, te, r):

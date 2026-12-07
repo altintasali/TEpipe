@@ -77,7 +77,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from chimera_exon_context import CALL_KINDS, chimera_id
 from gz_io import open_read, open_write
 
-CALL_TYPES = ("te_initiated", "te_exonized", "te_terminated")
+CALL_TYPES = ("te_initiated", "te_exonized", "te_intron_retained", "te_terminated")
 
 
 def load_gene_symbols(path):

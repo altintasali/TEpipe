@@ -69,14 +69,14 @@ fi
   printf 'chr1\tS\texon\t2001\t2200\t.\t+\t.\ttranscript_id "A_novel"; gene_id "M.2";\n'
   printf 'chr1\tS\texon\t2501\t2700\t.\t+\t.\ttranscript_id "A_novel"; gene_id "M.2";\n'
   # A_ext: GENE2's last exon extended PAST its annotated end (6500) into
-  # TE_DOWN, entered at the annotated acceptor -> annotated_exon_extended_into_te
+  # TE_DOWN, entered at the annotated acceptor -> te_terminated, extended
   printf 'chr1\tS\ttranscript\t5001\t6900\t.\t+\t.\ttranscript_id "A_ext"; gene_id "M.3";\n'
   printf 'chr1\tS\texon\t5001\t5200\t.\t+\t.\ttranscript_id "A_ext"; gene_id "M.3";\n'
   printf 'chr1\tS\texon\t6001\t6900\t.\t+\t.\ttranscript_id "A_ext"; gene_id "M.3";\n'
 } > "$T/stringtie.gtf"
 if ! python3 workflow/scripts/classify_chimera_assembly.py \
       --gtf "$T/stringtie.gtf" --genes "$T/genes.bed" --exons "$T/exons.bed" \
-      --first-exons "$T/first_exons.bed" --last-exons "$T/last_exons.bed" \
+      --first-exons "$T/first_exons.bed" --last-exons "$T/last_exons.bed" --annotated-introns "$T/introns.tsv.gz" \
       --te "$T/te.bed" --out "$T/asm.tsv" > "$T/asm.log" 2>&1; then
   echo "ERROR: classify_chimera_assembly.py failed"; cat "$T/asm.log"; FAIL=1
 fi
@@ -164,9 +164,10 @@ check(asm.get("A_utr") == "te_terminated:annotated",
       f"got {asm.get('A_utr')!r}")
 check(asm.get("A_novel") == "te_terminated:novel",
       f"novel TE last exon must stay a novel te_terminated, got {asm.get('A_novel')!r}")
-check(asm.get("A_ext") == "te_terminated:annotated",
+check(asm.get("A_ext") == "te_terminated:extended",
       f"last exon entered at the annotated acceptor and extended past the annotated "
-      f"end into a downstream TE is annotated splicing with a longer 3' end (guard 83), "
+      f"end into a downstream TE is the annotation's splicing with a longer 3' end: "
+      f"chimera_status extended (guard 83), "
       f"got {asm.get('A_ext')!r}")
 
 cand_rows = rows(f"{T}/cand.tsv.gz")

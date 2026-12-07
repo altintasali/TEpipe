@@ -76,3 +76,23 @@ fixture_fake_star_index() {
   touch "$T/fake_star_index/SA" "$T/fake_star_index/SAindex" \
         "$T/fake_star_index/Genome"
 }
+
+# annotated_introns.tsv.gz for a fixture exons.bed: each gene's exons, in
+# order, as one annotated transcript (the fixtures have one per gene).
+# Usage: fixture_introns_from_exons exons.bed out.tsv.gz
+fixture_introns_from_exons() {
+  python3 - "$1" "$2" <<'PY'
+import gzip, sys
+genes = {}
+for line in open(sys.argv[1]):
+    f = line.rstrip("\n").split("\t")
+    if len(f) >= 6:
+        genes.setdefault((f[0], f[3], f[5]), []).append((int(f[1]), int(f[2])))
+with gzip.open(sys.argv[2], "wt") as out:
+    out.write("chrom\tintron_start\tintron_end\tstrand\n")
+    for (chrom, _, strand), ex in sorted(genes.items()):
+        ex.sort()
+        for (_, e), (s, _) in zip(ex, ex[1:]):
+            out.write(f"{chrom}\t{e + 1}\t{s}\t{strand}\n")
+PY
+}

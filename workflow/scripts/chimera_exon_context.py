@@ -130,7 +130,7 @@ ANNOTATED_CALL_TYPES = frozenset({ANNOTATED_PROMOTER, ANNOTATED_TERMINAL_EXON,
                                   ANNOTATED_SPLICE})
 ANTISENSE_CALL_TYPES = frozenset({ANTISENSE_TO_GENE})
 CHIMERA_CALL_TYPES = NOVEL_CALL_TYPES | ANNOTATED_CALL_TYPES | ANTISENSE_CALL_TYPES
-CALL_KINDS = ("novel", "annotated", "antisense")
+CALL_KINDS = ("novel", "extended", "annotated", "antisense")
 
 
 # Longest TE exon te_exon_partners pairs across (entry acceptor to exit donor);
@@ -226,13 +226,25 @@ def call_kind(chimera_type):
 #
 #   chimera_type         what the TE does in the transcript
 #                          te_initiated   the transcript starts in the TE
-#                          te_exonized    the TE is an internal exon
+#                          te_exonized    the TE is a new internal exon
+#                          te_intron_retained  the TE lies in an intron
+#                                         kept inside an internal exon
+#                                         between two annotated splices
+#                                         (assembly)
 #                          te_terminated  the transcript ends in the TE
 #                          te_only        an unspliced transcript inside the
 #                                         TE, joined to nothing (assembly)
-#   chimera_status       novel | annotated (the reference already has this
-#                        TE-containing structure) | antisense (the transcript
-#                        runs opposite the gene's strand); "." for te_only
+#   chimera_status       from two questions about the TE exon: is every
+#                        splice joining it to the gene an annotated intron,
+#                        and is its TE sequence already annotated exon
+#                        sequence? annotated: yes to both; novel: a new
+#                        splice (or, for an internal exon, new TE sequence);
+#                        extended: known splices, but the first or last
+#                        exon's free end runs past the annotated one into
+#                        the TE (assembly); antisense: the transcript runs
+#                        opposite the gene's strand; "." for te_only. The
+#                        junction screens see splices only, so they answer
+#                        the first question alone.
 #   replaces_gene_exons  yes: the TE takes the place of gene exons (a
 #                        te_initiated transcript misses the gene's first
 #                        exon(s), a te_terminated one its last, a te_exonized
@@ -248,7 +260,8 @@ def call_kind(chimera_type):
 # A gene-TE chimera is one (gene_id, te_id, chimera_type, chimera_status,
 # replaces_gene_exons) shape: different shapes of the same pair are different
 # transcripts and are reported, and counted, separately.
-CHIMERA_TYPES = ("te_initiated", "te_exonized", "te_terminated", "te_only")
+CHIMERA_TYPES = ("te_initiated", "te_exonized", "te_intron_retained", "te_terminated",
+                 "te_only")
 CHIMERA_STATUSES = CALL_KINDS
 
 # labels that fix the type themselves; the others take it from where the TE
@@ -308,6 +321,22 @@ def _gene_exons_between(gene_exon_positions, gene_id, lo, hi):
     return any(lo < s and e < hi for s, e in gene_exon_positions.get(gene_id, []))
 
 
+def _skipped_exon(gene_exon_positions, gene_id, pos, gene_strand, side, used):
+    """True if gene_id has an exon entirely upstream ("up") or downstream
+    ("down") of pos, transcript-wise, other than an exon overlapping `used`
+    (lo, hi): the gene exon the TE exon itself is part of is used, not
+    replaced."""
+    lo, hi = used
+    for s, e in gene_exon_positions.get(gene_id, []):
+        if s <= hi and lo <= e:
+            continue
+        before = s > pos if gene_strand == "-" else e < pos
+        after = e < pos if gene_strand == "-" else s > pos
+        if (side == "up" and before) or (side == "down" and after):
+            return True
+    return False
+
+
 def replaces_gene_exons(gene_exon_positions, gene_id, chimera_type, chimera_status,
                         gene_strand, donor_pos, acceptor_pos):
     """yes / no / "." for a junction call (donor and acceptor positions in
@@ -316,14 +345,16 @@ def replaces_gene_exons(gene_exon_positions, gene_id, chimera_type, chimera_stat
     the donor, te_exonized when one lies inside the junction's intron.
     exons.bed is the union of every transcript's exons, so an alternative
     exon the gene's other isoforms use counts too."""
-    if (chimera_status not in ("novel", "annotated") or gene_id in (None, ".", "")
-            or gene_strand not in ("+", "-")):
+    if (chimera_status not in ("novel", "extended", "annotated")
+            or gene_id in (None, ".", "") or gene_strand not in ("+", "-")):
         return "."
     d, a = int(donor_pos), int(acceptor_pos)
+    # the gene exon holding the TE side's splice site is the one the
+    # junction uses, not a replaced one
     if chimera_type == "te_initiated":
-        hit = exon_upstream_of(gene_exon_positions, gene_id, a, gene_strand)
+        hit = _skipped_exon(gene_exon_positions, gene_id, a, gene_strand, "up", (d - 1, d + 1))
     elif chimera_type == "te_terminated":
-        hit = exon_downstream_of(gene_exon_positions, gene_id, d, gene_strand)
+        hit = _skipped_exon(gene_exon_positions, gene_id, d, gene_strand, "down", (a - 1, a + 1))
     elif chimera_type == "te_exonized":
         hit = _gene_exons_between(gene_exon_positions, gene_id, min(d, a), max(d, a))
     else:
@@ -341,8 +372,8 @@ def replaces_gene_exons_transcript(gene_exon_positions, gene_id, chimera_type,
     before it, te_exonized wholly inside one of the two introns around the
     TE exon. So a gene exon the TE's intron skips counts, as it does for
     the junction screens."""
-    if (chimera_status not in ("novel", "annotated") or gene_id in (None, ".", "")
-            or gene_strand not in ("+", "-")):
+    if (chimera_status not in ("novel", "extended", "annotated")
+            or gene_id in (None, ".", "") or gene_strand not in ("+", "-")):
         return "."
     ex = list(exons) if gene_strand == "+" else list(exons)[::-1]  # transcript order
     i = int(te_rank) - 1
@@ -351,13 +382,13 @@ def replaces_gene_exons_transcript(gene_exon_positions, gene_id, chimera_type,
         if not 0 <= i < len(ex) - 1:
             return "."
         acceptor = ex[i + 1][0] if plus else ex[i + 1][1]
-        hit = exon_upstream_of(gene_exon_positions, gene_id, acceptor, gene_strand)
+        hit = _skipped_exon(gene_exon_positions, gene_id, acceptor, gene_strand, "up", ex[i])
     elif chimera_type == "te_terminated":
         if not 0 < i < len(ex):
             return "."
         donor = ex[i - 1][1] if plus else ex[i - 1][0]
-        hit = exon_downstream_of(gene_exon_positions, gene_id, donor, gene_strand)
-    elif chimera_type == "te_exonized":
+        hit = _skipped_exon(gene_exon_positions, gene_id, donor, gene_strand, "down", ex[i])
+    elif chimera_type in ("te_exonized", "te_intron_retained"):
         if not 0 < i < len(ex) - 1:
             return "."
         g = sorted([ex[i - 1], ex[i], ex[i + 1]])
@@ -395,7 +426,10 @@ REPORT_CLASSES = {
     "te_initiated": "TE-initiated",
     "te_initiated_no_gene": "TE-initiated, no gene",
     "te_exonized": "TE-exonized",
+    "te_intron_retained": "TE in a retained intron",
     "te_terminated": "TE-terminated",
+    "extended_te_initiated": "Extended, TE-initiated",
+    "extended_te_terminated": "Extended, TE-terminated",
     "annotated_te_initiated": "Annotated, TE-initiated",
     "annotated_te_exonized": "Annotated, TE-exonized",
     "annotated_te_terminated": "Annotated, TE-terminated",
@@ -411,8 +445,8 @@ def report_class(row):
         return "te_only"
     if status == "antisense":
         return "antisense"
-    if status == "annotated" and ctype != ".":
-        return f"annotated_{ctype}"
+    if status in ("annotated", "extended") and ctype != ".":
+        return f"{status}_{ctype}"
     if status == "novel":
         gene = row.get("matched_gene_id", row.get("gene_id", "."))
         return ctype + ("_no_gene" if gene in (".", "") else "")

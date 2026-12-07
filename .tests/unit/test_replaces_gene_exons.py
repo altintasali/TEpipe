@@ -43,3 +43,66 @@ def test_minus_strand_mirrors_plus():
 def test_antisense_has_no_answer():
     assert replaces_gene_exons_transcript(EXONS, "G", "te_terminated", "antisense", "+",
                                           [(100, 200), (500, 550)], 2) == "."
+
+
+# --- chimera_status for an assembled TE exon (classify_chimera_assembly) ---
+from classify_chimera_assembly import te_exon_status
+
+
+def status(ex, k, te_seg, introns, gene_exons):
+    import classify_chimera_assembly as m
+    exons_track = m_track(m, gene_exons)
+    return te_exon_status(ex, k, "c", "+", te_seg, {"c": sorted(introns)}, exons_track, 0)
+
+
+def m_track(m, gene_exons):
+    import tempfile, os
+    fd, p = tempfile.mkstemp(suffix=".bed")
+    with os.fdopen(fd, "w") as fh:
+        for s, e in gene_exons:
+            fh.write(f"c\t{s}\t{e}\tG\t.\t+\n")
+    try:
+        return m.load_bed(p)
+    finally:
+        os.remove(p)
+
+
+# Gene: exons 0-50, 100-150, 300-400 (0-based half-open); introns (50,100),
+# (150,300) as annotated_introns stores them 0-based half-open.
+GENE = [(0, 50), (100, 150), (300, 400)]
+INTRONS = [(50, 100), (150, 300)]
+
+
+def test_known_splices_and_te_in_annotated_exon_is_annotated():
+    ex = [(0, 50), (100, 150), (300, 400)]
+    assert status(ex, 1, (110, 140), INTRONS, GENE) == ("annotated", False)
+
+
+def test_a_new_splice_is_novel():
+    ex = [(0, 50), (120, 150), (300, 400)]  # new acceptor at 120
+    assert status(ex, 1, (125, 140), INTRONS, GENE) == ("novel", False)
+
+
+def test_internal_exon_keeping_an_intron_with_its_te_is_intron_retained():
+    # exons 2 and 3 of a 4-exon gene fused, keeping intron (150, 200) with a TE
+    gene = [(0, 50), (100, 150), (200, 250), (400, 450)]
+    introns = [(50, 100), (150, 200), (250, 400)]
+    ex = [(0, 50), (100, 250), (400, 450)]
+    assert status(ex, 1, (160, 190), introns, gene) == ("novel", True)
+
+
+def test_last_exon_running_past_its_annotated_end_is_extended():
+    ex = [(0, 50), (100, 150), (300, 480)]  # annotated last exon ends at 400
+    assert status(ex, 2, (420, 470), INTRONS, GENE) == ("extended", False)
+
+
+def test_the_gene_exon_the_te_exon_is_part_of_is_not_replaced():
+    # annotated promoter: the TE sits in the gene's own exon 1 (100-200),
+    # which the transcript uses; nothing is skipped
+    exons = {"G": [(100, 200), (300, 400)]}
+    tx = [(100, 200), (300, 400)]
+    assert replaces_gene_exons_transcript(exons, "G", "te_initiated", "annotated", "+", tx, 1) == "no"
+    assert replaces_gene_exons(exons, "G", "te_initiated", "annotated", "+", 200, 300) == "no"
+    # last exon used, extended past its end into a TE
+    tx = [(100, 200), (300, 480)]
+    assert replaces_gene_exons_transcript(exons, "G", "te_terminated", "extended", "+", tx, 2) == "no"
