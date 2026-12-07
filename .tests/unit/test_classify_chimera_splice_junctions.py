@@ -236,3 +236,80 @@ def test_chimera_type_vocabulary_matches_the_assembly_screen(tmp_path):
         sj="chr1\t3401\t4999\t1\t1\t0\t9\t1\t33\n",
     )
     assert rows[0]["chimera_type"] in ("te_initiated", "te_terminated", "te_exonized")
+
+
+# --- annotated junctions: typed by the TE exon's GTF position ------------
+
+def classify_annotated(tmp_path, intron_row, te, sj, strand="+"):
+    """One gene with exons 1000-1200, 2000-2200, 3000-3200, 4000-4200
+    (0-based BED), an annotated_introns.tsv.gz row for the junction, and a
+    TE inside one of the exons."""
+    import gzip
+    (tmp_path / "introns.tsv.gz").write_bytes(gzip.compress(
+        ("chrom\tintron_start\tintron_end\tstrand\tupstream_exon\tdownstream_exon\n"
+         + intron_row).encode()))
+    (tmp_path / "genes.bed").write_text(f"chr1\t1000\t4200\tG\t.\t{strand}\n")
+    (tmp_path / "exons.bed").write_text("".join(
+        f"chr1\t{s}\t{s + 200}\tG\t.\t{strand}\n" for s in (1000, 2000, 3000, 4000)))
+    (tmp_path / "te.bed").write_text(te)
+    (tmp_path / "SJ.out.tab").write_text(sj)
+    out = tmp_path / "out.tsv"
+    subprocess.run(
+        [sys.executable, str(SCRIPT),
+         "--sj", str(tmp_path / "SJ.out.tab"),
+         "--genes", str(tmp_path / "genes.bed"),
+         "--exons", str(tmp_path / "exons.bed"),
+         "--te", str(tmp_path / "te.bed"),
+         "--annotated-introns", str(tmp_path / "introns.tsv.gz"),
+         "--sample", "S1", "--min-unique-reads", "1",
+         "--out", str(out)],
+        check=True, capture_output=True,
+    )
+    with open(out) as fh:
+        header = fh.readline().rstrip("\n").split("\t")
+        return [dict(zip(header, line.rstrip("\n").split("\t"))) for line in fh if line.strip()]
+
+
+TE_E2 = "chr1\t2100\t2200\tTE2\t.\t+\tLTR\tLTR\tTE2sub\n"   # in exon 2, at its donor
+TE_E1 = "chr1\t1100\t1200\tTE1\t.\t+\tLTR\tLTR\tTE1sub\n"   # in exon 1, at its donor
+TE_E4 = "chr1\t4000\t4100\tTE4\t.\t+\tLTR\tLTR\tTE4sub\n"   # in exon 4, at its acceptor
+
+
+def test_annotated_junction_out_of_an_internal_te_exon_is_exonized(tmp_path):
+    """The TE in internal exon 2 splicing to exon 3 is an annotated
+    te_exonized exon, not te_initiated, and keeps exon 1."""
+    rows = classify_annotated(
+        tmp_path, "chr1\t2201\t3000\t+\tinternal\tinternal\n", TE_E2,
+        "chr1\t2201\t3000\t1\t1\t1\t9\t1\t33\n")
+    r = rows[0]
+    assert r["direction"] == "te_to_gene"
+    assert (r["chimera_type"], r["chimera_status"]) == ("te_exonized", "annotated")
+    assert r["replaces_gene_exons"] == "no"
+
+
+def test_annotated_junction_out_of_a_first_te_exon_is_initiated(tmp_path):
+    rows = classify_annotated(
+        tmp_path, "chr1\t1201\t2000\t+\tfirst\tinternal\n", TE_E1,
+        "chr1\t1201\t2000\t1\t1\t1\t9\t1\t33\n")
+    assert (rows[0]["chimera_type"], rows[0]["chimera_status"]) == ("te_initiated", "annotated")
+
+
+def test_annotated_junction_into_a_last_te_exon_is_terminated(tmp_path):
+    rows = classify_annotated(
+        tmp_path, "chr1\t3201\t4000\t+\tinternal\tlast\n", TE_E4,
+        "chr1\t3201\t4000\t1\t1\t1\t9\t1\t33\n")
+    r = rows[0]
+    assert r["direction"] == "gene_to_te"
+    assert (r["chimera_type"], r["chimera_status"]) == ("te_terminated", "annotated")
+
+
+def test_annotated_junction_minus_strand_uses_transcript_order(tmp_path):
+    """On '-', exon 4 (genome-last) is the first exon: a TE at its donor
+    (genome start) splicing to exon 3 is te_initiated."""
+    te = "chr1\t4000\t4100\tTE4\t.\t-\tLTR\tLTR\tTE4sub\n"
+    rows = classify_annotated(
+        tmp_path, "chr1\t3201\t4000\t-\tfirst\tinternal\n", te,
+        "chr1\t3201\t4000\t2\t2\t1\t9\t1\t33\n", strand="-")
+    r = rows[0]
+    assert r["direction"] == "te_to_gene"
+    assert (r["chimera_type"], r["chimera_status"]) == ("te_initiated", "annotated")

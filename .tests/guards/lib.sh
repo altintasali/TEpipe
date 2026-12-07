@@ -89,10 +89,13 @@ for line in open(sys.argv[1]):
     if len(f) >= 6:
         genes.setdefault((f[0], f[3], f[5]), []).append((int(f[1]), int(f[2])))
 with gzip.open(sys.argv[2], "wt") as out:
-    out.write("chrom\tintron_start\tintron_end\tstrand\n")
+    out.write("chrom\tintron_start\tintron_end\tstrand\tupstream_exon\tdownstream_exon\n")
     for (chrom, _, strand), ex in sorted(genes.items()):
         ex.sort()
-        for (_, e), (s, _) in zip(ex, ex[1:]):
-            out.write(f"{chrom}\t{e + 1}\t{s}\t{strand}\n")
+        n = len(ex)
+        for k, ((_, e), (s, _)) in enumerate(zip(ex, ex[1:])):
+            first, last = (k + 1 == n - 1, k == 0) if strand == "-" else (k == 0, k + 1 == n - 1)
+            out.write(f"{chrom}\t{e + 1}\t{s}\t{strand}\t"
+                      f"{'first' if first else 'internal'}\t{'last' if last else 'internal'}\n")
 PY
 }

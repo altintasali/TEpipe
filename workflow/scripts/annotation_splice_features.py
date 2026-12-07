@@ -5,12 +5,19 @@ structure apart from new gene-TE chimeras.
 Two outputs:
 
   annotated_introns.tsv.gz  every intron of every annotated transcript, as
-                            chrom, intron_start, intron_end, strand --
+                            chrom, intron_start, intron_end, strand,
+                            upstream_exon, downstream_exon --
                             1-based and inclusive, i.e. exactly STAR's
                             SJ.out.tab columns 1-3, so an SJ junction is
                             annotated iff (chrom, start, end) is in this
                             set. Used by classify_chimera_splice_junctions.py
                             to type such junctions annotated_splice.
+                            upstream_exon is "first" when the exon before
+                            the intron (transcript order) is the first
+                            exon of every transcript with this intron,
+                            else "internal"; downstream_exon likewise
+                            "last" / "internal". An annotated junction
+                            call takes its chimera_type from these.
                             STAR's own "annotated" column is NOT used for
                             this: under star.two_pass: cohort STAR marks
                             every junction it inserted from the pooled
@@ -74,22 +81,36 @@ def main():
                 tid, {"chrom": cols[0], "strand": cols[6], "exons": []})
             t["exons"].append((s, e))
 
-    introns = set()
+    # (chrom, start, end, strand) -> [upstream exon is first in every
+    # transcript, downstream exon is last in every transcript]
+    introns = {}
     last_rows = []
     for tid, t in transcripts.items():
         ex = sorted(t["exons"])
-        for (_s1, e1), (s2, _e2) in pairwise(ex):
+        n = len(ex)
+        for k, ((_s1, e1), (s2, _e2)) in enumerate(pairwise(ex)):
             if s2 - 1 >= e1 + 1:
-                introns.add((t["chrom"], e1 + 1, s2 - 1, t["strand"]))
+                # genome order: exon k before the intron, k + 1 after it
+                if t["strand"] == "-":
+                    up_first, down_last = k + 1 == n - 1, k == 0
+                else:
+                    up_first, down_last = k == 0, k + 1 == n - 1
+                key = (t["chrom"], e1 + 1, s2 - 1, t["strand"])
+                f = introns.setdefault(key, [True, True])
+                f[0] = f[0] and up_first
+                f[1] = f[1] and down_last
         last_s, last_e = ex[0] if t["strand"] == "-" else ex[-1]
         last_rows.append((t["chrom"], last_s - 1, last_e, tid, ".", t["strand"]))
 
     for path in (args.out_introns, args.out_last_exons):
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     with open_write(args.out_introns) as fh:
-        fh.write("chrom\tintron_start\tintron_end\tstrand\n")
-        for row in sorted(introns):
-            fh.write("\t".join(str(x) for x in row) + "\n")
+        fh.write("chrom\tintron_start\tintron_end\tstrand\tupstream_exon\tdownstream_exon\n")
+        for key in sorted(introns):
+            up_first, down_last = introns[key]
+            fh.write("\t".join(str(x) for x in key) + "\t"
+                     + ("first" if up_first else "internal") + "\t"
+                     + ("last" if down_last else "internal") + "\n")
     with open_write(args.out_last_exons) as fh:
         for row in sorted(last_rows):
             fh.write("\t".join(str(x) for x in row) + "\n")

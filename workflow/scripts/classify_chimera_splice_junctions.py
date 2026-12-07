@@ -144,7 +144,11 @@ annotated_splice (--annotated-introns): a gene<->TE junction that is an
 annotated intron of the reference GTF is known splicing whose splice site
 happens to fall inside a TE, not a new gene-TE chimera, so it is typed
 annotated_splice instead of te_initiated/te_terminated/te_exonized (it
-takes precedence over the strand rule). gtf_annotated_intron records the
+takes precedence over the strand rule). Its chimera_type comes from where
+the TE's exon sits in the GTF transcripts with that intron, not from the
+junction's direction: the first exon is te_initiated, the last exon
+te_terminated, an internal exon te_exonized (annotated_introns.tsv.gz's
+upstream_exon / downstream_exon). gtf_annotated_intron records the
 check for every junction: yes / no / NA (no intron file given). STAR's own
 `annotated` column is kept but not used for this -- under
 star.two_pass: cohort it also marks every junction inserted from the pooled
@@ -251,7 +255,8 @@ def main():
         "--annotated-introns", default=None,
         help="results/reference/annotated_introns.tsv.gz "
         "(annotation_splice_features.py): junctions that are annotated GTF "
-        "introns are typed annotated_splice. Omitted -> no junction is "
+        "introns are typed annotated_splice, by the GTF position of the TE's "
+        "exon. Omitted -> no junction is "
         "checked and gtf_annotated_intron is NA.",
     )
     ap.add_argument("--out", required=True)
@@ -274,9 +279,13 @@ def main():
     # so the two screens' typing logic can't drift apart.
     gene_exon_positions = build_gene_exon_positions(exons)
 
-    def junction_shape(label, direction, gene_id, gene_strand, strand, intron_start, intron_end):
+    def junction_shape(label, direction, gene_id, gene_strand, strand, intron_start, intron_end,
+                       chrom=None):
         """SHAPE_COLUMNS for a junction with this screen's label."""
-        ctype, status = shape(label, role_from_direction(direction))
+        role = role_from_direction(direction)
+        if label == ANNOTATED_SPLICE:
+            role = annotated_role(chrom, direction, intron_start, intron_end)
+        ctype, status = shape(label, role)
         if ctype == ".":
             return [".", ".", ".", ".", "."]
         s, e = int(intron_start), int(intron_end)
@@ -286,6 +295,19 @@ def main():
                 replaces_gene_exons(gene_exon_positions, gene_id, ctype, status,
                                     gene_strand, donor, acceptor),
                 "in_te", 0]
+
+    def annotated_role(chrom, direction, intron_start, intron_end):
+        """chimera_type of an annotated junction from the GTF position of
+        the TE's exon: the TE is on the upstream exon for te_to_gene (first
+        exon: te_initiated) and on the downstream one for gene_to_te (last
+        exon: te_terminated); otherwise the exon is internal: te_exonized."""
+        up_first, down_last = annotated_introns.get(
+            (chrom, int(intron_start), int(intron_end)), (False, False))
+        if direction == "te_to_gene":
+            return "te_initiated" if up_first else "te_exonized"
+        if direction == "gene_to_te":
+            return "te_terminated" if down_last else "te_exonized"
+        return "."
 
     tol = max(args.breakpoint_tolerance, 0)
     lib = args.library_strandedness
@@ -312,15 +334,23 @@ def main():
     # SJ.out.tab's own 1-based inclusive coordinates. Strand is not part of
     # the key: an annotated intron is known splicing whichever transcript
     # it belongs to.
+    # Value: (upstream exon is first, downstream exon is last) in transcript
+    # order, over every GTF transcript with that intron; an older file
+    # without the two columns gives (False, False).
     annotated_introns = None
     if args.annotated_introns:
-        annotated_introns = set()
+        annotated_introns = {}
         with open_read(args.annotated_introns) as fh:
             fh.readline()
             for line in fh:
                 f = line.rstrip("\n").split("\t")
                 if len(f) >= 3:
-                    annotated_introns.add((f[0], int(f[1]), int(f[2])))
+                    k = (f[0], int(f[1]), int(f[2]))
+                    up = len(f) > 4 and f[4] == "first"
+                    down = len(f) > 5 and f[5] == "last"
+                    old = annotated_introns.get(k)
+                    annotated_introns[k] = (up, down) if old is None else (
+                        old[0] and up, old[1] and down)
 
     rows = []
     n_seen = n_kept = 0
@@ -503,7 +533,7 @@ def main():
                 te_id if te_id is not None else ".",
                 te_subfamily, te_family, te_class,
                 *junction_shape(chimera_type, direction, gene_id, gene_strand,
-                                strand, intron_start, intron_end),
+                                strand, intron_start, intron_end, chrom),
                 antisense,
                 lib, transcript_strand, match, gtf_annotated,
             ])
