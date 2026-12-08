@@ -195,11 +195,6 @@ the best of the shape's transcripts, "." without one):
                        depth over the TE part of the exon / depth over the
                        gene's nearby intronic sequence. Near 1: the TE is
                        covered no more than pre-mRNA covers the introns
-  assembly_end_continuity
-                       extended calls: depth just past the annotated end /
-                       just inside it. Low: coverage drops at the annotated
-                       end, as when StringTie joins a separate transcript
-                       (often a TE transcribed on its own) to the gene
 
 The chimeric-reads counterpart, from the pair's CR chimera calls only:
 
@@ -334,7 +329,7 @@ OUT_COLUMNS = [
     "telocal_active", "telocal_count", "telocal_locus",
     "assembly_transcripts",
     "assembly_strand_match", "assembly_te_acceptor_distance_bp",
-    "assembly_te_cov_vs_intron", "assembly_end_continuity",
+    "assembly_te_cov_vs_intron",
     "assembly_transcript_ids",
     "sj_events", "sj_reads", "sj_max_samples",
     "sj_canonical",
@@ -351,7 +346,7 @@ def _blank():
         "assembly_transcripts": 0,
         "assembly_strand_match": ".", "assembly_tids": [],
         "assembly_acceptor_distance": None,
-        "assembly_cov_ratio": None, "assembly_end_continuity": None,
+        "assembly_cov_ratio": None,
         "sj_events": 0, "sj_reads": 0, "sj_max_samples": 0,
         "sj_canonical": "no",
         "splice_sites": set(), "splice_distance": None,
@@ -493,7 +488,7 @@ def main():
         for r in load(args.assembly_coverage):
             k = tuple(r[c] for c in ("transcript_id", "te_id", "chimera_type",
                                      "chimera_status", "te_exon_start", "te_exon_end"))
-            cov[k] = (r["te_cov_vs_intron"], r["end_continuity"])
+            cov[k] = r["te_cov_vs_intron"]
 
     if args.assembly:
         for r in load(args.assembly):
@@ -518,10 +513,8 @@ def main():
             c = cov.get(tuple(r.get(x, ".") for x in (
                 "transcript_id", "te_id", "chimera_type", "chimera_status",
                 "te_exon_start", "te_exon_end")))
-            if c:
-                for name, v in zip(("assembly_cov_ratio", "assembly_end_continuity"), c):
-                    if v not in (".", ""):
-                        p[name] = max(p[name] or 0.0, float(v))
+            if c not in (None, ".", ""):
+                p["assembly_cov_ratio"] = max(p["assembly_cov_ratio"] or 0.0, float(c))
             dist = r.get("te_acceptor_distance_bp", ".")
             if dist not in (".", ""):
                 cur = p["assembly_acceptor_distance"]
@@ -687,8 +680,6 @@ def main():
                 else p["assembly_acceptor_distance"]),
             "assembly_te_cov_vs_intron": (
                 "." if p["assembly_cov_ratio"] is None else p["assembly_cov_ratio"]),
-            "assembly_end_continuity": (
-                "." if p["assembly_end_continuity"] is None else p["assembly_end_continuity"]),
             "assembly_transcript_ids": ",".join(p["assembly_tids"]) or ".",
             "sj_events": p["sj_events"],
             "sj_reads": p["sj_reads"],

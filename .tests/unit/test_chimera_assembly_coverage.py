@@ -1,5 +1,5 @@
 """chimera_assembly_coverage.py: which regions each assembly row is measured
-over, and how per-sample depths become te_cov_vs_intron / end_continuity."""
+over, and how per-sample depths become te_cov_vs_intron."""
 import csv
 import gzip
 import subprocess
@@ -51,8 +51,8 @@ def test_regions(tmp_path):
     bg = by["0:bg"]
     assert bg == [(30200, 39000)]  # the other intron; the retained one is the exon itself
     assert all(not (s < 30200 and e > 1000) for s, e in bg)
-    # extended row: 50 bp either side of the annotated end at 40000
-    assert by["1:ann"] == [(39950, 40000)] and by["1:past"] == [(40000, 40050)]
+    assert by["1:te"] == [(40100, 40400)]
+    assert not any(k.endswith((":ann", ":past")) for k in by)
     assert not any(k.startswith("2:") for k in by)  # annotated: not measured
 
 
@@ -60,8 +60,8 @@ def test_combine(tmp_path):
     reg = setup(tmp_path)
     # bedcov rows: chrom start end name sum-of-depth; S1 has TE depth 100,
     # S2 has TE depth 40 -> S1 is used
-    depth = {"S1": {"0:te": 100, "0:bg": 2, "1:te": 30, "1:bg": 0, "1:ann": 50, "1:past": 10},
-             "S2": {"0:te": 40, "0:bg": 40, "1:te": 5, "1:bg": 5, "1:ann": 50, "1:past": 50}}
+    depth = {"S1": {"0:te": 100, "0:bg": 2, "1:te": 30, "1:bg": 0},
+             "S2": {"0:te": 40, "0:bg": 40, "1:te": 5, "1:bg": 5}}
     paths = []
     for smp, d in depth.items():
         p = tmp_path / f"{smp}.tsv"
@@ -74,6 +74,5 @@ def test_combine(tmp_path):
                                                         delimiter="\t")}
     assert set(out) == {"T1", "T2"}
     assert out["T1"]["te_cov_vs_intron"] == "50.0"   # 100 / 2, from S1
-    assert out["T1"]["end_continuity"] == "."
     assert out["T2"]["te_cov_vs_intron"] == "300.0"  # 30 / floor 0.1
-    assert out["T2"]["end_continuity"] == "0.2"      # 10 / 50, from S1
+    assert "end_continuity" not in out["T2"]

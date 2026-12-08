@@ -385,8 +385,7 @@ rule chimera_assembly_quantify:
 
 rule chimera_assembly_coverage_regions:
     # Where to measure read depth for each assembly row: its TE part, the
-    # gene's nearby intronic background, and (extended rows) both sides of
-    # the annotated end. See chimera_assembly_coverage.py.
+    # gene's nearby intronic background. See chimera_assembly_coverage.py.
     input:
         # Declared so that EDITING the script re-runs the rule.
         script=f"{SCRIPTS_DIR}/chimera_assembly_coverage.py",
@@ -437,7 +436,7 @@ rule chimera_assembly_coverage_sample:
 
 
 rule chimera_assembly_coverage:
-    # te_cov_vs_intron and end_continuity per assembly row, from the sample
+    # te_cov_vs_intron per assembly row, from the sample
     # with the most reads over the row's TE part.
     input:
         script=f"{SCRIPTS_DIR}/chimera_assembly_coverage.py",

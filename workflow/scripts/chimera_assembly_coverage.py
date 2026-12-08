@@ -2,18 +2,13 @@
 """Read coverage behind the assembly screen's rows.
 
 StringTie builds a transcript from coverage, so an assembled exon can come
-from pre-mRNA (reads across a whole intron) or from a TE transcribed on its
-own next to a gene end, which StringTie joins to the gene. Two numbers per
-row, measured on the screen's own BAMs, tell these apart from a real TE exon:
+from pre-mRNA (reads across a whole intron). One number per row, measured on
+the screen's own BAMs, helps tell this apart from a real TE exon:
 
   te_cov_vs_intron  depth over the TE part of the exon / depth over the
                     gene's nearby intronic sequence (its pre-mRNA level).
                     A TE exon in mature mRNA sits far above that background;
                     pre-mRNA puts the TE level with it (ratio near 1).
-  end_continuity    extended rows only: depth over the first 50 bp past the
-                    annotated end / depth over the last 50 bp inside it.
-                    A longer UTR or earlier start carries the coverage on
-                    (near 1); a merge with a separate transcript drops it.
 
 Depth is mean per-base depth from `samtools bedcov -j` (reads that cover the
 base; a spliced read does not count over the intron it skips), on both
@@ -22,7 +17,7 @@ Intronic background: up to 20 kb of the gene's intronic sequence (not in any
 annotated exon), nearest to the TE exon first.
 
   regions  transcripts.tsv.gz + reference BEDs -> regions BED (name = row:kind)
-  combine  regions BED + per-sample bedcov tables -> per-row columns
+  combine  regions BED + per-sample bedcov tables -> per-row column
 """
 import argparse
 import bisect
@@ -35,7 +30,6 @@ from gz_io import open_read, open_write  # noqa: E402
 
 STATUSES = ("novel", "extended", "antisense")
 BG_BP = 20_000   # intronic background per row, nearest first
-END_BP = 50      # window on each side of the annotated end
 MIN_TE_BP = 20   # TE part shorter than this: no te_cov_vs_intron
 BG_FLOOR = 0.1   # depth floor for the background (no intronic reads)
 KEY = ("transcript_id", "te_id", "chimera_type", "chimera_status",
@@ -93,13 +87,12 @@ def intronic_background(gs, ge, chrom_exons, starts, xs, xe):
 
 
 def regions(args):
-    genes, gene_exons, chrom_exons = {}, collections.defaultdict(list), collections.defaultdict(list)
+    genes, chrom_exons = {}, collections.defaultdict(list)
     for line in open_read(args.genes):
         c, s, e, g = line.split("\t")[:4]
         genes[g] = (c, int(s), int(e))
     for line in open_read(args.exons):
         c, s, e, g = line.split("\t")[:4]
-        gene_exons[g].append((int(s), int(e)))
         chrom_exons[c].append((int(s), int(e)))
     for c in chrom_exons:
         chrom_exons[c].sort()
@@ -127,20 +120,6 @@ def regions(args):
                 reg.append(("te", s, e))
                 for bs, be in intronic_background(gs, ge, chrom_exons[c], starts[c], xs, xe):
                     reg.append(("bg", bs, be))
-            if r["chimera_status"] == "extended":
-                # Which side runs past the annotation: a last exon on "+" or
-                # a first exon on "-" grows rightwards.
-                right = (r["chimera_type"] == "te_terminated") == (r["strand"] == "+")
-                if right:
-                    ends = [e for s, e in gene_exons[g] if xs < e < xe]
-                    if ends:
-                        a = max(ends)
-                        reg += [("ann", max(a - END_BP, xs), a), ("past", a, min(a + END_BP, xe))]
-                else:
-                    ends = [s for s, e in gene_exons[g] if xs < s < xe]
-                    if ends:
-                        a = min(ends)
-                        reg += [("ann", a, min(a + END_BP, xe)), ("past", max(a - END_BP, xs), a)]
             for kind, s, e in reg:
                 if e > s:
                     out.write(f"{c}\t{s}\t{e}\t{i}:{kind}\n")
@@ -163,20 +142,17 @@ def combine(args):
             ids.add(int(line.split("\t")[3].split(":")[0]))
 
     with open_write(args.out) as out:
-        out.write("\t".join(KEY + ("te_depth", "intron_depth", "te_cov_vs_intron",
-                                   "end_continuity")) + "\n")
+        out.write("\t".join(KEY + ("te_depth", "intron_depth", "te_cov_vs_intron")) + "\n")
         for i, r in enumerate(rows(args.transcripts)):
             if i not in ids:
                 continue
             k = f"{i}:"
-            best = max(per, key=lambda d: (d.get(k + "te", -1), d.get(k + "ann", -1)), default={})
+            best = max(per, key=lambda d: d.get(k + "te", -1), default={})
             t, bg = best.get(k + "te"), best.get(k + "bg")
             ratio = "." if t is None or bg is None else round(t / max(bg, BG_FLOOR), 1)
-            ann, past = best.get(k + "ann"), best.get(k + "past")
-            cont = "." if ann is None or past is None or ann <= 0 else round(past / ann, 2)
             fmt = lambda x: "." if x is None else round(x, 2)
             out.write("\t".join([r[c] for c in KEY] + [str(fmt(t)), str(fmt(bg)),
-                                                      str(ratio), str(cont)]) + "\n")
+                                                      str(ratio)]) + "\n")
 
 
 def main():
