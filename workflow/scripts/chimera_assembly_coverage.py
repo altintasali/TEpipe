@@ -10,16 +10,22 @@ the screen's own BAMs, helps tell this apart from a real TE exon:
                     A TE exon in mature mRNA sits far above that background;
                     pre-mRNA puts the TE level with it (ratio near 1).
 
-Depth is mean per-base depth from `samtools bedcov -j` (reads that cover the
+Depth is mean per-base depth from `samtools depth` (reads that cover the
 base; a spliced read does not count over the intron it skips), on both
-strands. Each row reports the sample with the most reads over its TE part.
+strands. One streaming pass per sample over the merged regions: bedcov's
+per-region fetch re-reads every spliced read crossing a region, hours on a
+deep library. Each row reports the sample with the most reads over its TE part.
 Intronic background: up to 20 kb of the gene's intronic sequence (not in any
 annotated exon), nearest to the TE exon first.
 
   regions  transcripts.tsv.gz + reference BEDs -> regions BED (name = row:kind)
-  combine  regions BED + per-sample bedcov tables -> per-row column
+           and --merged (the same, merged, for samtools depth -b)
+  sum      `samtools depth -a -b merged` on stdin -> per-region depth sums
+           (chrom, start, end, name, sum: samtools bedcov's layout)
+  combine  regions BED + per-sample sums -> per-row column
 """
 import argparse
+import array
 import bisect
 import collections
 import os
@@ -102,6 +108,7 @@ def regions(args):
         f = line.split("\t")
         te[f[3]] = (int(f[1]), int(f[2]))
 
+    spans = collections.defaultdict(list)
     with open_write(args.out) as out:
         for i, r in enumerate(rows(args.transcripts)):
             g = r.get("matched_gene_id", ".")
@@ -123,6 +130,41 @@ def regions(args):
             for kind, s, e in reg:
                 if e > s:
                     out.write(f"{c}\t{s}\t{e}\t{i}:{kind}\n")
+                    spans[c].append((s, e))
+    with open_write(args.merged) as out:
+        for c in sorted(spans):
+            for s, e in merge(spans[c]):
+                out.write(f"{c}\t{s}\t{e}\n")
+
+
+def depth_sums(args):
+    by_chrom = collections.defaultdict(list)
+    with open_read(args.regions) as fh:
+        for line in fh:
+            c, s, e, name = line.rstrip("\n").split("\t")[:4]
+            by_chrom[c].append((int(s), int(e), name))
+    out = sys.stdout
+
+    def flush(c, pos, cum):
+        # pos: 1-based positions in order; cum[i]: depth summed over pos[:i]
+        for s, e, name in by_chrom.pop(c, ()):
+            # 0-based [s, e) -> 1-based positions s+1 .. e
+            i, j = bisect.bisect_left(pos, s + 1), bisect.bisect_right(pos, e)
+            out.write(f"{c}\t{s}\t{e}\t{name}\t{cum[j] - cum[i]}\n")
+
+    chrom, pos, cum = None, array.array("l"), array.array("q", [0])
+    for line in sys.stdin:
+        c, p, d = line.split("\t")[:3]
+        if c != chrom:
+            if chrom is not None:
+                flush(chrom, pos, cum)
+            chrom, pos, cum = c, array.array("l"), array.array("q", [0])
+        pos.append(int(p))
+        cum.append(cum[-1] + int(d))
+    if chrom is not None:
+        flush(chrom, pos, cum)
+    for c in list(by_chrom):  # no line at all for these (not in the BAM)
+        flush(c, array.array("l"), array.array("q", [0]))
 
 
 def combine(args):
@@ -165,13 +207,16 @@ def main():
     a.add_argument("--exons", required=True)
     a.add_argument("--te", required=True)
     a.add_argument("--out", required=True)
+    a.add_argument("--merged", required=True)
+    d = sub.add_parser("sum")
+    d.add_argument("--regions", required=True)
     b = sub.add_parser("combine")
     b.add_argument("--transcripts", required=True)
     b.add_argument("--regions", required=True)
     b.add_argument("--bedcov", nargs="+", required=True)
     b.add_argument("--out", required=True)
     args = ap.parse_args()
-    (regions if args.cmd == "regions" else combine)(args)
+    {"regions": regions, "sum": depth_sums, "combine": combine}[args.cmd](args)
 
 
 if __name__ == "__main__":

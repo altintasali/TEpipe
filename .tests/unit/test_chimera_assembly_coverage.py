@@ -36,7 +36,8 @@ def setup(tmp_path):
                                 ["chr1", 40100, 40400, "TE2", ".", "+"]])
     subprocess.run([sys.executable, SCRIPT, "regions", "--transcripts", tmp_path / "t.tsv.gz",
                     "--genes", tmp_path / "genes.bed", "--exons", tmp_path / "exons.bed",
-                    "--te", tmp_path / "te.bed", "--out", tmp_path / "reg.bed"], check=True)
+                    "--te", tmp_path / "te.bed", "--out", tmp_path / "reg.bed",
+                    "--merged", tmp_path / "merged.bed"], check=True)
     return [l.rstrip("\n").split("\t") for l in open(tmp_path / "reg.bed")]
 
 
@@ -76,3 +77,18 @@ def test_combine(tmp_path):
     assert out["T1"]["te_cov_vs_intron"] == "50.0"   # 100 / 2, from S1
     assert out["T2"]["te_cov_vs_intron"] == "300.0"  # 30 / floor 0.1
     assert "end_continuity" not in out["T2"]
+
+
+def test_sum_reads_one_depth_stream(tmp_path):
+    reg = setup(tmp_path)
+    merged = [l.split("\t") for l in open(tmp_path / "merged.bed")]
+    # merged spans cover every region, without overlap
+    assert all(int(e) > int(s) for _, s, e in merged)
+    assert sum(int(e) - int(s) for _, s, e in merged) <= sum(int(e) - int(s) for _, s, e, _ in reg)
+    # samtools depth -a -b merged: 1-based positions, depth 2 everywhere
+    stream = "".join(f"chr1\t{p}\t2\n" for _, s, e in merged for p in range(int(s) + 1, int(e) + 1))
+    out = subprocess.run([sys.executable, SCRIPT, "sum", "--regions", tmp_path / "reg.bed"],
+                         input=stream, capture_output=True, text=True, check=True).stdout
+    got = {f[3]: (int(f[2]) - int(f[1]), int(f[4])) for f in (l.split("\t") for l in out.splitlines())}
+    assert set(got) == {n for *_, n in reg}
+    assert all(total == 2 * length for length, total in got.values())

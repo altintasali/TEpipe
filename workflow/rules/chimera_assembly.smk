@@ -396,7 +396,8 @@ rule chimera_assembly_coverage_regions:
         exons="results/reference/exons.bed",
         te="results/reference/te.bed",
     output:
-        temp("results/chimera/assembly/coverage_regions.bed"),
+        regions=temp("results/chimera/assembly/coverage_regions.bed"),
+        merged=temp("results/chimera/assembly/coverage_regions.merged.bed"),
     threads: get_resources("chimera_assembly_classify")["threads"]
     resources:
         mem_mb=get_resources("chimera_assembly_classify")["mem_mb"],
@@ -406,19 +407,23 @@ rule chimera_assembly_coverage_regions:
     shell:
         "python3 {input.script} regions --transcripts {input.transcripts} "
         "--genes {input.genes} --exons {input.exons} --te {input.te} "
-        "--out {output} > {log} 2>&1"
+        "--out {output.regions} --merged {output.merged} > {log} 2>&1"
 
 
 rule chimera_assembly_coverage_sample:
-    # Depth over those regions in one sample's assembly BAM. bedcov -j: a
-    # spliced read does not count over the intron it skips. The BAM may be
-    # temp() (outputs.keep_assembly_bam: false) and then has no index, so
-    # this indexes a link to it in the job's own tmpdir.
+    # Depth over those regions in one sample's assembly BAM, in one
+    # streaming samtools depth pass (a spliced read does not count over the
+    # intron it skips). The BAM may be temp() (outputs.keep_assembly_bam:
+    # false) and then has no index, so this indexes a link to it in the
+    # job's own tmpdir.
     input:
+        script=f"{SCRIPTS_DIR}/chimera_assembly_coverage.py",
+        gz_io=f"{SCRIPTS_DIR}/gz_io.py",
         bam="results/chimera/assembly/per_sample/star/{sample}_Aligned.sortedByCoord.out.bam",
         regions="results/chimera/assembly/coverage_regions.bed",
+        merged="results/chimera/assembly/coverage_regions.merged.bed",
     output:
-        temp("results/chimera/assembly/per_sample/coverage/{sample}.bedcov.tsv"),
+        temp("results/chimera/assembly/per_sample/coverage/{sample}.depth_sums.tsv"),
     threads: get_resources("chimera_assembly_bam_index")["threads"]
     resources:
         mem_mb=get_resources("chimera_assembly_bam_index")["mem_mb"],
@@ -432,7 +437,9 @@ rule chimera_assembly_coverage_sample:
         "trap 'rm -rf $d' EXIT && "
         "ln -s $(readlink -f {input.bam}) $d/s.bam && "
         "samtools index -@ {threads} $d/s.bam && "
-        "samtools bedcov -j {input.regions} $d/s.bam > {output} 2> {log}"
+        "set -o pipefail && "
+        "samtools depth -a -b {input.merged} $d/s.bam 2> {log} "
+        "| python3 {input.script} sum --regions {input.regions} > {output} 2>> {log}"
 
 
 rule chimera_assembly_coverage:
@@ -443,7 +450,7 @@ rule chimera_assembly_coverage:
         gz_io=f"{SCRIPTS_DIR}/gz_io.py",
         transcripts="results/chimera/assembly/transcripts.tsv.gz",
         regions="results/chimera/assembly/coverage_regions.bed",
-        bedcov=expand("results/chimera/assembly/per_sample/coverage/{sample}.bedcov.tsv", sample=SAMPLES),
+        bedcov=expand("results/chimera/assembly/per_sample/coverage/{sample}.depth_sums.tsv", sample=SAMPLES),
     output:
         "results/chimera/assembly/coverage.tsv.gz",
     threads: get_resources("chimera_assembly_classify")["threads"]
