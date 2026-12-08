@@ -188,6 +188,19 @@ calls:
                        in a last exon (te_acceptor_distance_bp in
                        classify_chimera_assembly.py)
 
+Read depth behind the pair's assembly calls (chimera_assembly_coverage.py;
+the best of the shape's transcripts, "." without one):
+
+  assembly_te_cov_vs_intron
+                       depth over the TE part of the exon / depth over the
+                       gene's nearby intronic sequence. Near 1: the TE is
+                       covered no more than pre-mRNA covers the introns
+  assembly_end_continuity
+                       extended calls: depth just past the annotated end /
+                       just inside it. Low: coverage drops at the annotated
+                       end, as when StringTie joins a separate transcript
+                       (often a TE transcribed on its own) to the gene
+
 The chimeric-reads counterpart, from the pair's CR chimera calls only:
 
   cr_max_anchor        the best read's shorter segment (aligned bp), across
@@ -321,6 +334,7 @@ OUT_COLUMNS = [
     "telocal_active", "telocal_count", "telocal_locus",
     "assembly_transcripts",
     "assembly_strand_match", "assembly_te_acceptor_distance_bp",
+    "assembly_te_cov_vs_intron", "assembly_end_continuity",
     "assembly_transcript_ids",
     "sj_events", "sj_reads", "sj_max_samples",
     "sj_canonical",
@@ -337,6 +351,7 @@ def _blank():
         "assembly_transcripts": 0,
         "assembly_strand_match": ".", "assembly_tids": [],
         "assembly_acceptor_distance": None,
+        "assembly_cov_ratio": None, "assembly_end_continuity": None,
         "sj_events": 0, "sj_reads": 0, "sj_max_samples": 0,
         "sj_canonical": "no",
         "splice_sites": set(), "splice_distance": None,
@@ -372,6 +387,10 @@ def main():
     ap.add_argument("--assembly", default=None,
                     help="results/chimera/assembly/transcripts.tsv.gz "
                          "(omit when the assembly screen is disabled)")
+    ap.add_argument("--assembly-coverage", default=None,
+                    help="results/chimera/assembly/coverage.tsv.gz "
+                         "(chimera_assembly_coverage.py): read-depth columns "
+                         "for the assembly rows")
     ap.add_argument("--sj", default=None,
                     help="results/chimera/splice_junctions/te-gene-junctions.tsv.gz "
                          "(omit when the SJ.out.tab screen is disabled)")
@@ -469,6 +488,13 @@ def main():
         if p["telocal_locus"] == "." and r.get("telocal_locus", ".") != ".":
             p["telocal_locus"] = r["telocal_locus"]
 
+    cov = {}
+    if args.assembly_coverage:
+        for r in load(args.assembly_coverage):
+            k = tuple(r[c] for c in ("transcript_id", "te_id", "chimera_type",
+                                     "chimera_status", "te_exon_start", "te_exon_end"))
+            cov[k] = (r["te_cov_vs_intron"], r["end_continuity"])
+
     if args.assembly:
         for r in load(args.assembly):
             gene, te = r.get("matched_gene_id", "."), r.get("te_id", ".")
@@ -488,6 +514,14 @@ def main():
             elif p["assembly_strand_match"] == ".":
                 p["assembly_strand_match"] = r.get("strand_match", ".")
             p["assembly_tids"].append(r.get("transcript_id", "."))
+            # read-depth checks: the best of the shape's transcripts
+            c = cov.get(tuple(r.get(x, ".") for x in (
+                "transcript_id", "te_id", "chimera_type", "chimera_status",
+                "te_exon_start", "te_exon_end")))
+            if c:
+                for name, v in zip(("assembly_cov_ratio", "assembly_end_continuity"), c):
+                    if v not in (".", ""):
+                        p[name] = max(p[name] or 0.0, float(v))
             dist = r.get("te_acceptor_distance_bp", ".")
             if dist not in (".", ""):
                 cur = p["assembly_acceptor_distance"]
@@ -651,6 +685,10 @@ def main():
             "assembly_te_acceptor_distance_bp": (
                 "." if p["assembly_acceptor_distance"] is None
                 else p["assembly_acceptor_distance"]),
+            "assembly_te_cov_vs_intron": (
+                "." if p["assembly_cov_ratio"] is None else p["assembly_cov_ratio"]),
+            "assembly_end_continuity": (
+                "." if p["assembly_end_continuity"] is None else p["assembly_end_continuity"]),
             "assembly_transcript_ids": ",".join(p["assembly_tids"]) or ".",
             "sj_events": p["sj_events"],
             "sj_reads": p["sj_reads"],

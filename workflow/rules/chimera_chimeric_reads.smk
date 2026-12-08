@@ -418,7 +418,8 @@ rule chimera_evidence:
         genes="results/reference/genes.bed",
         exons="results/reference/exons.bed",
         te="results/reference/te.bed",
-        **({"assembly": "results/chimera/assembly/transcripts.tsv.gz"}
+        **({"assembly": "results/chimera/assembly/transcripts.tsv.gz",
+            "assembly_coverage": "results/chimera/assembly/coverage.tsv.gz"}
            if CHIMERA_ASSEMBLY_ENABLED else {}),
         **({"sj": "results/chimera/splice_junctions/te-gene-junctions.tsv.gz"}
            if CHIMERA_SPLICE_JUNCTIONS_ENABLED else {}),
@@ -429,7 +430,8 @@ rule chimera_evidence:
     params:
         cr_max_distance=config["chimera"]["chimeric_reads"]["max_gene_te_distance"],
         assembly=(
-            "--assembly results/chimera/assembly/transcripts.tsv.gz"
+            "--assembly results/chimera/assembly/transcripts.tsv.gz "
+            "--assembly-coverage results/chimera/assembly/coverage.tsv.gz"
             if CHIMERA_ASSEMBLY_ENABLED else ""
         ),
         sj=(

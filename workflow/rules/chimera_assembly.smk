@@ -39,6 +39,7 @@ def all_chimera_assembly_outputs():
     """Chimera-assembly artifacts for the `all` target (Snakefile)."""
     files = [
         "results/chimera/assembly/transcripts.tsv.gz",
+        "results/chimera/assembly/coverage.tsv.gz",
         "results/chimera/assembly/tpm_matrix.tsv.gz",
         "results/chimera/assembly/counts_matrix.tsv.gz",
         "results/chimera/assembly/cpm_matrix.tsv.gz",
@@ -380,6 +381,82 @@ rule chimera_assembly_quantify:
         "--sample-names {params.sample_names} "
         "--out-tpm {output.tpm} --out-counts {output.counts} "
         "--out-cpm {output.cpm} > {log} 2>&1"
+
+
+rule chimera_assembly_coverage_regions:
+    # Where to measure read depth for each assembly row: its TE part, the
+    # gene's nearby intronic background, and (extended rows) both sides of
+    # the annotated end. See chimera_assembly_coverage.py.
+    input:
+        # Declared so that EDITING the script re-runs the rule.
+        script=f"{SCRIPTS_DIR}/chimera_assembly_coverage.py",
+        # local modules the script imports -- editing them must re-run this
+        gz_io=f"{SCRIPTS_DIR}/gz_io.py",
+        transcripts="results/chimera/assembly/transcripts.tsv.gz",
+        genes="results/reference/genes.bed",
+        exons="results/reference/exons.bed",
+        te="results/reference/te.bed",
+    output:
+        temp("results/chimera/assembly/coverage_regions.bed"),
+    threads: get_resources("chimera_assembly_classify")["threads"]
+    resources:
+        mem_mb=get_resources("chimera_assembly_classify")["mem_mb"],
+        runtime=get_resources("chimera_assembly_classify")["runtime"],
+    log:
+        "results/pipeline_info/logs/chimera_assembly/coverage_regions.log",
+    shell:
+        "python3 {input.script} regions --transcripts {input.transcripts} "
+        "--genes {input.genes} --exons {input.exons} --te {input.te} "
+        "--out {output} > {log} 2>&1"
+
+
+rule chimera_assembly_coverage_sample:
+    # Depth over those regions in one sample's assembly BAM. bedcov -j: a
+    # spliced read does not count over the intron it skips. The BAM may be
+    # temp() (outputs.keep_assembly_bam: false) and then has no index, so
+    # this indexes a link to it in the job's own tmpdir.
+    input:
+        bam="results/chimera/assembly/per_sample/star/{sample}_Aligned.sortedByCoord.out.bam",
+        regions="results/chimera/assembly/coverage_regions.bed",
+    output:
+        temp("results/chimera/assembly/per_sample/coverage/{sample}.bedcov.tsv"),
+    threads: get_resources("chimera_assembly_bam_index")["threads"]
+    resources:
+        mem_mb=get_resources("chimera_assembly_bam_index")["mem_mb"],
+        runtime=get_resources("stringtie_requantify")["runtime"],
+    log:
+        "results/pipeline_info/logs/chimera_assembly/coverage/{sample}.log",
+    conda:
+        SAMTOOLS_ENV
+    shell:
+        "d=$(mktemp -d {resources.tmpdir}/cov_{wildcards.sample}.XXXX) && "
+        "trap 'rm -rf $d' EXIT && "
+        "ln -s $(readlink -f {input.bam}) $d/s.bam && "
+        "samtools index -@ {threads} $d/s.bam && "
+        "samtools bedcov -j {input.regions} $d/s.bam > {output} 2> {log}"
+
+
+rule chimera_assembly_coverage:
+    # te_cov_vs_intron and end_continuity per assembly row, from the sample
+    # with the most reads over the row's TE part.
+    input:
+        script=f"{SCRIPTS_DIR}/chimera_assembly_coverage.py",
+        gz_io=f"{SCRIPTS_DIR}/gz_io.py",
+        transcripts="results/chimera/assembly/transcripts.tsv.gz",
+        regions="results/chimera/assembly/coverage_regions.bed",
+        bedcov=expand("results/chimera/assembly/per_sample/coverage/{sample}.bedcov.tsv", sample=SAMPLES),
+    output:
+        "results/chimera/assembly/coverage.tsv.gz",
+    threads: get_resources("chimera_assembly_classify")["threads"]
+    resources:
+        mem_mb=get_resources("chimera_assembly_classify")["mem_mb"],
+        runtime=get_resources("chimera_assembly_classify")["runtime"],
+    log:
+        "results/pipeline_info/logs/chimera_assembly/coverage.log",
+    shell:
+        "python3 {input.script} combine --transcripts {input.transcripts} "
+        "--regions {input.regions} --bedcov {input.bedcov} "
+        "--out {output} > {log} 2>&1"
 
 
 if WRITE_GENE_TE_CHIMERA_COUNTS:

@@ -140,6 +140,11 @@ one, along with assembly-only `te_exonized` and `te_terminated` rows.
 StringTie builds them from coverage, so pre-mRNA, read-through and isoform
 noise can produce them. They are reported and counted like every other row.
 For a stricter list, drop rows whose `shape_found_by` is `assembly`.
+Two read-depth columns help rank them: `assembly_te_cov_vs_intron` is
+depth over the TE divided by the gene's nearby intronic depth (near 1 means
+pre-mRNA level), and `assembly_end_continuity` (extended rows) is depth just
+past the annotated end divided by depth just inside it (low means coverage
+drops there, as when StringTie joins a separate transcript to the gene).
 
 How the screens work and
 how to read their output: [Chimera Detection](https://github.com/altintasali/TEpipe/wiki/Chimera-Detection)

@@ -1,0 +1,202 @@
+#!/usr/bin/env python3
+"""Read coverage behind the assembly screen's rows.
+
+StringTie builds a transcript from coverage, so an assembled exon can come
+from pre-mRNA (reads across a whole intron) or from a TE transcribed on its
+own next to a gene end, which StringTie joins to the gene. Two numbers per
+row, measured on the screen's own BAMs, tell these apart from a real TE exon:
+
+  te_cov_vs_intron  depth over the TE part of the exon / depth over the
+                    gene's nearby intronic sequence (its pre-mRNA level).
+                    A TE exon in mature mRNA sits far above that background;
+                    pre-mRNA puts the TE level with it (ratio near 1).
+  end_continuity    extended rows only: depth over the first 50 bp past the
+                    annotated end / depth over the last 50 bp inside it.
+                    A longer UTR or earlier start carries the coverage on
+                    (near 1); a merge with a separate transcript drops it.
+
+Depth is mean per-base depth from `samtools bedcov -j` (reads that cover the
+base; a spliced read does not count over the intron it skips), on both
+strands. Each row reports the sample with the most reads over its TE part.
+Intronic background: up to 20 kb of the gene's intronic sequence (not in any
+annotated exon), nearest to the TE exon first.
+
+  regions  transcripts.tsv.gz + reference BEDs -> regions BED (name = row:kind)
+  combine  regions BED + per-sample bedcov tables -> per-row columns
+"""
+import argparse
+import bisect
+import collections
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from gz_io import open_read, open_write  # noqa: E402
+
+STATUSES = ("novel", "extended", "antisense")
+BG_BP = 20_000   # intronic background per row, nearest first
+END_BP = 50      # window on each side of the annotated end
+MIN_TE_BP = 20   # TE part shorter than this: no te_cov_vs_intron
+BG_FLOOR = 0.1   # depth floor for the background (no intronic reads)
+KEY = ("transcript_id", "te_id", "chimera_type", "chimera_status",
+       "te_exon_start", "te_exon_end")
+
+
+def rows(path):
+    with open_read(path) as fh:
+        head = fh.readline().rstrip("\n").split("\t")
+        for line in fh:
+            yield dict(zip(head, line.rstrip("\n").split("\t")))
+
+
+def merge(iv):
+    out = []
+    for s, e in sorted(iv):
+        if out and s <= out[-1][1]:
+            out[-1][1] = max(out[-1][1], e)
+        else:
+            out.append([s, e])
+    return out
+
+
+def intronic_background(gs, ge, chrom_exons, starts, xs, xe):
+    """Gene [gs, ge) minus every annotated exon and the TE exon, nearest to
+    [xs, xe) first, up to BG_BP."""
+    # exons sorted by start; one starting up to 200 kb before the gene can
+    # still reach into it
+    cuts = [(xs, xe)]
+    for s, e in chrom_exons[bisect.bisect_left(starts, gs - 200_000):]:
+        if s >= ge:
+            break
+        if e > gs:
+            cuts.append((s, e))
+    free, pos = [], gs
+    for s, e in merge(cuts):
+        if s > pos:
+            free.append((pos, min(s, ge)))
+        pos = max(pos, e)
+        if pos >= ge:
+            break
+    if pos < ge:
+        free.append((pos, ge))
+    free = [(s, e) for s, e in free if e > s]
+    dist = lambda iv: 0 if iv[0] < xe and iv[1] > xs else min(abs(iv[0] - xe), abs(xs - iv[1]))
+    out, left = [], BG_BP
+    for s, e in sorted(free, key=dist):
+        if left <= 0:
+            break
+        if e - s > left:  # keep the end nearest the TE exon
+            s, e = (s, s + left) if s >= xe else (e - left, e)
+        out.append((s, e))
+        left -= e - s
+    return out
+
+
+def regions(args):
+    genes, gene_exons, chrom_exons = {}, collections.defaultdict(list), collections.defaultdict(list)
+    for line in open_read(args.genes):
+        c, s, e, g = line.split("\t")[:4]
+        genes[g] = (c, int(s), int(e))
+    for line in open_read(args.exons):
+        c, s, e, g = line.split("\t")[:4]
+        gene_exons[g].append((int(s), int(e)))
+        chrom_exons[c].append((int(s), int(e)))
+    for c in chrom_exons:
+        chrom_exons[c].sort()
+    starts = {c: [s for s, _ in v] for c, v in chrom_exons.items()}
+    te = {}
+    for line in open_read(args.te):
+        f = line.split("\t")
+        te[f[3]] = (int(f[1]), int(f[2]))
+
+    with open_write(args.out) as out:
+        for i, r in enumerate(rows(args.transcripts)):
+            g = r.get("matched_gene_id", ".")
+            if r.get("chimera_status") not in STATUSES or g not in genes or r["te_id"] not in te:
+                continue
+            c, gs, ge = genes[g]
+            if c != r["chrom"]:
+                continue
+            xs, xe = int(r["te_exon_start"]), int(r["te_exon_end"])
+            # te_exon_start is 1-based (GTF); BED below is 0-based half-open
+            xs -= 1
+            ts, tend = te[r["te_id"]]
+            reg = []
+            s, e = max(xs, ts), min(xe, tend)
+            if e - s >= MIN_TE_BP:
+                reg.append(("te", s, e))
+                for bs, be in intronic_background(gs, ge, chrom_exons[c], starts[c], xs, xe):
+                    reg.append(("bg", bs, be))
+            if r["chimera_status"] == "extended":
+                # Which side runs past the annotation: a last exon on "+" or
+                # a first exon on "-" grows rightwards.
+                right = (r["chimera_type"] == "te_terminated") == (r["strand"] == "+")
+                if right:
+                    ends = [e for s, e in gene_exons[g] if xs < e < xe]
+                    if ends:
+                        a = max(ends)
+                        reg += [("ann", max(a - END_BP, xs), a), ("past", a, min(a + END_BP, xe))]
+                else:
+                    ends = [s for s, e in gene_exons[g] if xs < s < xe]
+                    if ends:
+                        a = min(ends)
+                        reg += [("ann", a, min(a + END_BP, xe)), ("past", max(a - END_BP, xs), a)]
+            for kind, s, e in reg:
+                if e > s:
+                    out.write(f"{c}\t{s}\t{e}\t{i}:{kind}\n")
+
+
+def combine(args):
+    # per-sample mean depth per (row, kind)
+    per = []
+    for path in args.bedcov:
+        tot, ln = collections.defaultdict(float), collections.defaultdict(int)
+        with open_read(path) as fh:
+            for line in fh:
+                f = line.rstrip("\n").split("\t")
+                tot[f[3]] += float(f[4])
+                ln[f[3]] += int(f[2]) - int(f[1])
+        per.append({k: tot[k] / ln[k] for k in tot if ln[k]})
+    ids = set()
+    with open_read(args.regions) as fh:
+        for line in fh:
+            ids.add(int(line.split("\t")[3].split(":")[0]))
+
+    with open_write(args.out) as out:
+        out.write("\t".join(KEY + ("te_depth", "intron_depth", "te_cov_vs_intron",
+                                   "end_continuity")) + "\n")
+        for i, r in enumerate(rows(args.transcripts)):
+            if i not in ids:
+                continue
+            k = f"{i}:"
+            best = max(per, key=lambda d: (d.get(k + "te", -1), d.get(k + "ann", -1)), default={})
+            t, bg = best.get(k + "te"), best.get(k + "bg")
+            ratio = "." if t is None or bg is None else round(t / max(bg, BG_FLOOR), 1)
+            ann, past = best.get(k + "ann"), best.get(k + "past")
+            cont = "." if ann is None or past is None or ann <= 0 else round(past / ann, 2)
+            fmt = lambda x: "." if x is None else round(x, 2)
+            out.write("\t".join([r[c] for c in KEY] + [str(fmt(t)), str(fmt(bg)),
+                                                      str(ratio), str(cont)]) + "\n")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    a = sub.add_parser("regions")
+    a.add_argument("--transcripts", required=True)
+    a.add_argument("--genes", required=True)
+    a.add_argument("--exons", required=True)
+    a.add_argument("--te", required=True)
+    a.add_argument("--out", required=True)
+    b = sub.add_parser("combine")
+    b.add_argument("--transcripts", required=True)
+    b.add_argument("--regions", required=True)
+    b.add_argument("--bedcov", nargs="+", required=True)
+    b.add_argument("--out", required=True)
+    args = ap.parse_args()
+    (regions if args.cmd == "regions" else combine)(args)
+
+
+if __name__ == "__main__":
+    main()
