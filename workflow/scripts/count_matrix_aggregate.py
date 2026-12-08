@@ -9,6 +9,12 @@ that carries several shapes (an assembled transcript with, say, a retained
 intron holding a TE and a TE 3' end) counts towards each of them
 (n_shared_targets), so those rows are each right but not additive.
 
+A chimera row is an isoform estimate: its model is mostly the gene's own
+exons (novel_fraction), so its count moves with the gene as well as with the
+chimera. --out-novel holds, for the same rows, only the fragments that touch
+the model's new part (count_matrix_novel_reads.py); test that, or the
+chimera against its gene, to ask whether the chimera itself changes.
+
 Writes:
   --out       feature x sample estimated read counts (rounded to 3 decimals;
               round them for DESeq2/edgeR), every feature of the reference,
@@ -16,8 +22,14 @@ Writes:
               chimera shape: gene:te:chimera_type:chimera_status
               [:replaces_exons|:keeps_exons], status novel, extended or
               antisense), TE transcripts (TETX:<te_id>), TE loci
+  --out-novel chimera / TE-transcript feature x sample: fragments touching
+              the row's new part only (integers; same row order)
   --features  one row per matrix row, in the same order:
-              feature, kind (gene | chimera | te_transcript | te), gene_id
+              feature, kind (gene | chimera | te_transcript | te),
+              novel_bp and novel_fraction (chimera / TE-transcript rows:
+              bases of the model off the gene's annotated exons, the most of
+              any of the row's models, and that share of the model's length,
+              averaged over its models; "." for other rows), gene_id
               (chimeras: the gene; genes: itself), gene_name, te
               (chimeras and TE transcripts: te_id; TE loci: the locus),
               te_subfamily, te_family, te_class, n_targets (GENCODE
@@ -101,7 +113,15 @@ def annotate(info, a):
         info.loc[tx, "chimera_type"] = "te_initiated"
         info.loc[tx, "chimera_status"] = "novel"
     info["gene_name"] = info.gene_name.where(info.kind.isin(["gene", "chimera"]))
-    cols = ["feature", "kind", "gene_id", "gene_name", "te", "te_subfamily", "te_family", "te_class",
+    info["novel_bp"] = info["novel_fraction"] = None
+    if a.models:
+        if "novel_bp" in m:
+            bp = pd.to_numeric(m.novel_bp)
+            frac = bp / pd.to_numeric(m.model_bp)
+            info.loc[has, "novel_bp"] = info.feature[has].map(bp.groupby(m.feature).max()).values
+            info.loc[has, "novel_fraction"] = info.feature[has].map(
+                frac.groupby(m.feature).mean().round(3)).values
+    cols = ["feature", "kind", "novel_bp", "novel_fraction", "gene_id", "gene_name", "te", "te_subfamily", "te_family", "te_class",
             "n_targets", "n_shared_targets", "chimera_type", "model_sources",
             "antisense_overlap_frac"] + CAND_COLS
     return info[cols].fillna(".")
@@ -117,6 +137,9 @@ def main():
     ap.add_argument("--models", help="count_matrix_reference.py chimera_models.tsv")
     ap.add_argument("--candidates", help="results/chimera/candidates.tsv.gz")
     ap.add_argument("--gene-names", help="results/reference/gene_id_to_name.tsv.gz")
+    ap.add_argument("--novel-reads", nargs="+",
+                    help="count_matrix_novel_reads.py output, one per sample (--samples order)")
+    ap.add_argument("--out-novel", help="fragments on the chimera rows' new parts")
     a = ap.parse_args()
     if len(a.quant) != len(a.samples):
         sys.exit("--quant and --samples differ in length")
@@ -151,6 +174,15 @@ def main():
     m.index.name = "feature"
     with open_write(a.out) as fh:
         m.to_csv(fh, sep="\t")
+    if a.novel_reads:
+        if len(a.novel_reads) != len(a.samples):
+            sys.exit("--novel-reads and --samples differ in length")
+        rows = info.feature[info.kind.isin(["chimera", "te_transcript"])]
+        nv = pd.DataFrame({s: pd.read_csv(p, sep="\t", index_col=0).fragments
+                           for s, p in zip(a.samples, a.novel_reads)}).reindex(rows).fillna(0).astype(int)
+        nv.index.name = "feature"
+        with open_write(a.out_novel) as fh:
+            nv.to_csv(fh, sep="\t")
     with open_write(a.features) as fh:
         info.to_csv(fh, sep="\t", index=False)
     # each read once (shared targets once), for the shares below

@@ -88,6 +88,15 @@ The sample sheet has `sample`, `fastq_1`, `fastq_2`, `strandedness` and
   For an antisense row, `antisense_overlap_frac` is the share of the
   transcript on the gene's exons: on an unstranded library salmon cannot tell
   those reads from the gene's.
+  **A chimera row is an isoform estimate.** Its model is mostly the gene's
+  own exons (`novel_fraction`, the second column after `kind` in
+  `features.tsv.gz`; the median is 7-36% depending on the type), so its count
+  can change because the gene changes, not the chimera.
+  `chimera_novel_reads_matrix.tsv.gz` has, for the same rows, only the
+  fragments touching the new part (the TE exon, an extension, a retained
+  intron or a new splice), which the gene's annotated transcripts cannot
+  explain. To ask whether the chimera itself changes, test that matrix, or
+  the chimera against its gene (for example its share of the gene's count).
 - **QC report:** `results/qc/multiqc_report.html` with alignment,
   strandedness, sample PCA/clustering, chimera summaries and tool versions.
 

@@ -62,9 +62,17 @@ Writes, in --outdir:
                        chimera_status, replaces_gene_exons, source, n_exons,
                        antisense_overlap_frac (antisense models: share of
                        the model's exonic bases on the gene's exons; "."
-                       otherwise). One model carrying several shapes (an
+                       otherwise), model_bp (exonic length), novel_bp (of
+                       it, bases off the gene's annotated exons). One model
+                       carrying several shapes (an
                        assembled transcript with a retained intron and a TE
                        3' end) is one target with a row per shape
+  novel_parts.tsv      model_id, chrom, strand, segments, junctions: what of
+                       each model is new -- exonic stretches off the gene's
+                       annotated exons, and introns no GENCODE transcript of
+                       the gene has (start-end, 0-based half-open, comma
+                       list; "." none). count_matrix_novel_reads.py counts
+                       the reads touching them
   targets.gtf          all targets, for STAR genomeGenerate --sjdbGTFfile
   targets.fa           their sequences, for salmon
   targets.tsv          target_id -> feature (row of the count matrix:
@@ -326,6 +334,34 @@ def antisense_overlap_frac(exons, gene_exons):
     return round(over / total, 3) if total else 0.0
 
 
+def novel_parts(exons, gene_transcripts):
+    """What of a model is new: (model_bp, segments, junctions). segments: its
+    exonic stretches off every annotated exon of the gene (any GENCODE
+    transcript); junctions: its introns that no GENCODE transcript of the
+    gene has. No gene (TETX): all of it. Coordinates 0-based half-open; a
+    junction is (last base of the upstream exon + 1, first base of the next)."""
+    model_bp = sum(e - s for s, e in exons)
+    ann = sorted(x for t in gene_transcripts for x in t["exons"])
+    introns = {(a[1], b[0]) for t in gene_transcripts
+               for a, b in zip(sorted(t["exons"]), sorted(t["exons"])[1:])}
+    segs = []
+    for s, e in exons:
+        pos = s
+        for a, b in ann:
+            if b <= pos or a >= e:
+                continue
+            if a > pos:
+                segs.append((pos, a))
+            pos = max(pos, b)
+            if pos >= e:
+                break
+        if pos < e:
+            segs.append((pos, e))
+    ex = sorted(exons)
+    junctions = [(a[1], b[0]) for a, b in zip(ex, ex[1:]) if (a[1], b[0]) not in introns]
+    return model_bp, segs, junctions
+
+
 def te_transcripts(a):
     """[(".", te_id, "assembly_intergenic", chrom, strand, exons)] for the
     assembly screen's novel te_initiated transcripts with no gene, expressed in
@@ -385,7 +421,9 @@ def main():
     chroms = set(fa.references)
     t2f = []
     with open(f"{a.outdir}/targets.fa", "w") as out, open(f"{a.outdir}/targets.gtf", "w") as gtf, \
-            open(f"{a.outdir}/chimera_models.gtf", "w") as mg:
+            open(f"{a.outdir}/chimera_models.gtf", "w") as mg, \
+            open(f"{a.outdir}/novel_parts.tsv", "w") as parts:
+        parts.write("model_id\tchrom\tstrand\tsegments\tjunctions\n")
 
         def put(tid, feature, kind, chrom, strand, exons):
             seq = "".join(fa.fetch(chrom, s, e) for s, e in exons).upper()
@@ -415,6 +453,8 @@ def main():
                     exons, [x for t in by_gene.get(g, ()) for x in t["exons"]])
             key = (chrom, strand, tuple(exons))
             mid = seen.get(key)
+            model_bp, segs, juncs = novel_parts(exons, by_gene.get(g, ()))
+            novel_bp = sum(e - s for s, e in segs)
             if mid is None:
                 n_models += 1
                 mid = seen[key] = f"CHIM{n_models:06d}"
@@ -424,6 +464,9 @@ def main():
                                 f'replaces_gene_exons "{replaces}"; model_source "{src}";')
                 put(mid, feature, "te_transcript" if g == "." else "chimera",
                     chrom, strand, exons)
+                parts.write(f"{mid}\t{chrom}\t{strand}\t"
+                            + (",".join(f"{x}-{y}" for x, y in segs) or ".") + "\t"
+                            + (",".join(f"{x}-{y}" for x, y in juncs) or ".") + "\n")
             elif (mid, feature) in done:
                 continue
             else:
@@ -432,7 +475,8 @@ def main():
                 # counted towards each shape
                 t2f.append((mid, feature, "te_transcript" if g == "." else "chimera"))
             done.add((mid, feature))
-            rows.append((mid, g, te, ctype, status, replaces, src, len(exons), frac))
+            rows.append((mid, g, te, ctype, status, replaces, src, len(exons), frac,
+                         model_bp, novel_bp))
         n_te = 0
         for d in te_loci(a.te_gtf):
             # 31 bp: salmon's default k-mer size; anything shorter cannot be
@@ -443,7 +487,7 @@ def main():
                 n_te += 1
     m = pd.DataFrame(rows, columns=["model_id", "gene_id", "te_id", "chimera_type",
                                     "chimera_status", "replaces_gene_exons", "source",
-                                    "n_exons", "antisense_overlap_frac"])
+                                    "n_exons", "antisense_overlap_frac", "model_bp", "novel_bp"])
     m.to_csv(f"{a.outdir}/chimera_models.tsv", sep="\t", index=False)
     pd.DataFrame(t2f, columns=["target_id", "feature", "kind"]).to_csv(f"{a.outdir}/targets.tsv", sep="\t", index=False)
     print(f"chimera calls modelled: "

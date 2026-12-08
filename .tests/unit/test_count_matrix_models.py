@@ -3,6 +3,7 @@ calls become count-matrix rows, and how a model carrying several shapes is
 counted."""
 import csv
 import random
+import re
 import subprocess
 import sys
 
@@ -115,3 +116,63 @@ def test_antisense_overlap_frac(tmp_path):
     # A3: 500 exonic bp, 100 of them on G's exon [2000,2200)
     assert f.loc[feat("T3", "te_initiated", "antisense", "."), "antisense_overlap_frac"] == "0.2"
     assert f.loc[feat("T2", "te_terminated", "extended", "no"), "antisense_overlap_frac"] == "."
+
+
+def test_novel_bp_and_fraction(tmp_path):
+    _, f = build(tmp_path)
+    # A2: exons 200 + 200 + 600 bp; [3200,3600) is off G's exons
+    t2 = f.loc[feat("T2", "te_terminated", "extended", "no")]
+    assert (t2.novel_bp, t2.novel_fraction) == ("400", "0.4")
+    # A1: [2000,3200) keeps the intron [2200,3000): 800 of 1400 bp
+    t1 = f.loc[feat("T1", "te_intron_retained", "novel", "no")]
+    assert (t1.novel_bp, t1.novel_fraction) == ("800", "0.571")
+    assert list(f.columns[:3]) == ["kind", "novel_bp", "novel_fraction"]
+
+
+def bam_with(tmp_path, reads):
+    """reads: (name, start, cigar, is_reverse, is_read2). A sorted, indexed
+    BAM on chr1."""
+    import pysam
+    hdr = {"HD": {"VN": "1.6", "SO": "coordinate"}, "SQ": [{"SN": "chr1", "LN": 10000}]}
+    path = str(tmp_path / "r.bam")
+    with pysam.AlignmentFile(path, "wb", header=hdr) as out:
+        for name, start, cigar, rev, r2 in sorted(reads, key=lambda r: r[1]):
+            a = pysam.AlignedSegment(out.header)
+            a.query_name, a.reference_id, a.reference_start = name, 0, start
+            a.cigarstring = cigar
+            a.query_sequence = "A" * sum(int(n) for n, op in re.findall(r"(\d+)([MIS=X])", cigar))
+            # r2 None: single-end; True / False: mate 2 / mate 1 of a pair
+            a.flag = (16 if rev else 0) | ({True: 1 | 128, False: 1 | 64}.get(r2, 0))
+            a.mapping_quality = 255
+            out.write(a)
+    pysam.index(path)
+    return path
+
+
+def test_novel_reads_counts_only_the_new_part(tmp_path):
+    (tmp_path / "parts.tsv").write_text(
+        "model_id\tchrom\tstrand\tsegments\tjunctions\n"
+        "M1\tchr1\t+\t3200-3600\t.\n"          # extension
+        "M2\tchr1\t+\t.\t1200-3000\n")         # a new splice only
+    (tmp_path / "targets.tsv").write_text(
+        "target_id\tfeature\tkind\nENST1\tG\tgene\nM1\tCHIM:a\tchimera\n"
+        "M2\tCHIM:b\tchimera\nM2\tCHIM:c\tchimera\n")
+    bam = bam_with(tmp_path, [
+        ("on_ext", 3300, "50M", False, None),       # on the extension, + strand
+        ("on_ext_minus", 3300, "50M", True, None),  # on the extension, - strand
+        ("annotated", 2100, "50M", False, None),    # on the gene's exon: not counted
+        ("spans_end", 3180, "50M", False, None),    # 20 bp annotated + 30 new: counted
+        ("new_splice", 1170, "30M1800N20M", False, None),
+        ("known_splice", 1170, "30M800N20M", False, None),
+    ])
+    def run(lib):
+        out = tmp_path / f"{lib}.tsv"
+        subprocess.run([sys.executable, str(SCRIPTS / "count_matrix_novel_reads.py"),
+                        "--bam", bam, "--parts", str(tmp_path / "parts.tsv"),
+                        "--targets", str(tmp_path / "targets.tsv"), "--library", lib,
+                        "--out", str(out)], check=True)
+        return pd.read_csv(out, sep="\t", index_col=0).fragments.to_dict()
+    assert run("no") == {"CHIM:a": 3, "CHIM:b": 1, "CHIM:c": 1}
+    # forward-stranded: the minus-strand read is the other strand's
+    assert run("forward") == {"CHIM:a": 2, "CHIM:b": 1, "CHIM:c": 1}
+    assert run("reverse") == {"CHIM:a": 1, "CHIM:b": 0, "CHIM:c": 0}

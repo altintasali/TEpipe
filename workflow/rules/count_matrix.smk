@@ -17,7 +17,11 @@
 #                            (--quantMode TranscriptomeSAM)
 #   count_matrix_salmon      per sample, salmon in alignment mode: one EM over
 #                            genes, chimeras and TE loci together
-#   count_matrix_aggregate   feature x sample matrix + feature table
+#   count_matrix_novel_reads per sample, fragments touching each chimera
+#                            model's new part (TE exon, extension, retained
+#                            intron, new splice), from the genome BAM
+#   count_matrix_aggregate   feature x sample matrix + feature table, and the
+#                            new-part matrix for the chimera rows
 #
 # Reads that fit no target (intronic, intergenic outside TE loci) are not
 # counted. Needs the chimera candidates table, so chimera.chimeric_reads must
@@ -60,6 +64,7 @@ def all_count_matrix_outputs():
     return [
         "results/count_matrix/counts_matrix.tsv.gz",
         "results/count_matrix/features.tsv.gz",
+        "results/count_matrix/chimera_novel_reads_matrix.tsv.gz",
     ]
 
 
@@ -92,6 +97,7 @@ rule count_matrix_reference:
         targets=f"{COUNT_MATRIX_REF}/targets.tsv",
         models_gtf=f"{COUNT_MATRIX_REF}/chimera_models.gtf",
         models=f"{COUNT_MATRIX_REF}/chimera_models.tsv",
+        parts=f"{COUNT_MATRIX_REF}/novel_parts.tsv",
     params:
         outdir=COUNT_MATRIX_REF,
         min_samples=COUNT_MATRIX["min_samples"],
@@ -254,6 +260,37 @@ rule count_matrix_salmon:
         "{params.extra} -o {params.outdir} > {log} 2>&1"
 
 
+rule count_matrix_novel_reads:
+    # A chimera row's salmon count is an isoform estimate for a model that is
+    # mostly the gene's exons, so it moves with the gene too. This counts
+    # only the fragments that cannot be the gene's annotated transcript.
+    input:
+        script=f"{SCRIPTS_DIR}/count_matrix_novel_reads.py",
+        bam="results/star/{sample}_Aligned.sortedByCoord.out.bam",
+        bai="results/star/{sample}_Aligned.sortedByCoord.out.bam.bai",
+        parts=f"{COUNT_MATRIX_REF}/novel_parts.tsv",
+        targets=f"{COUNT_MATRIX_REF}/targets.tsv",
+        strandedness=strandedness_input,
+    output:
+        temp("results/count_matrix/novel_reads/{sample}.tsv"),
+    params:
+        # a plain value, so a changed sample-sheet strandedness reruns the job
+        declared_strandedness=declared_strandedness,
+        library=get_strandedness_param,
+    threads: get_resources("count_matrix_aggregate")["threads"]
+    resources:
+        mem_mb=get_resources("count_matrix_aggregate")["mem_mb"],
+        runtime=get_resources("count_matrix_aggregate")["runtime"],
+    benchmark:
+        "results/pipeline_info/benchmarks/count_matrix_novel_reads/{sample}.txt",
+    log:
+        "results/pipeline_info/logs/count_matrix/novel_reads/{sample}.log",
+    shell:
+        "python3 {input.script} --bam {input.bam} --parts {input.parts} "
+        "--targets {input.targets} --library {params.library} "
+        "--out {output} > {log} 2>&1"
+
+
 rule count_matrix_aggregate:
     input:
         # Declared so that EDITING the script re-runs the rule.
@@ -269,9 +306,11 @@ rule count_matrix_aggregate:
         candidates="results/chimera/candidates.tsv.gz",
         gene_names="results/reference/gene_id_to_name.tsv.gz",
         quant=expand("results/count_matrix/salmon/{sample}/quant.sf", sample=SAMPLES),
+        novel=expand("results/count_matrix/novel_reads/{sample}.tsv", sample=SAMPLES),
     output:
         matrix="results/count_matrix/counts_matrix.tsv.gz",
         features="results/count_matrix/features.tsv.gz",
+        novel="results/count_matrix/chimera_novel_reads_matrix.tsv.gz",
     params:
         samples=SAMPLES,
     threads: get_resources("count_matrix_aggregate")["threads"]
@@ -286,5 +325,6 @@ rule count_matrix_aggregate:
         "python3 {input.script} --targets {input.targets} "
         "--quant {input.quant} --samples {params.samples} "
         "--models {input.models} --candidates {input.candidates} "
-        "--gene-names {input.gene_names} "
-        "--out {output.matrix} --features {output.features} > {log} 2>&1"
+        "--gene-names {input.gene_names} --novel-reads {input.novel} "
+        "--out {output.matrix} --features {output.features} "
+        "--out-novel {output.novel} > {log} 2>&1"
