@@ -133,6 +133,14 @@ antisense one), e.g. an LTR promoter firing both ways.
 
 A chimera's shape is its gene, TE, type, status and `replaces_gene_exons`;
 two shapes of one gene-TE pair are separate rows in the tables and matrices.
+
+Rows with `shape_found_by` = `assembly` (no junction screen saw that shape)
+are the least certain. Every `extended` and `te_intron_retained` row is
+one, along with assembly-only `te_exonized` and `te_terminated` rows.
+StringTie builds them from coverage, so pre-mRNA, read-through and isoform
+noise can produce them. They are reported and counted like every other row.
+For a stricter list, drop rows whose `shape_found_by` is `assembly`.
+
 How the screens work and
 how to read their output: [Chimera Detection](https://github.com/altintasali/TEpipe/wiki/Chimera-Detection)
 and [Interpreting Your Results](https://github.com/altintasali/TEpipe/wiki/Interpreting-Your-Results).
