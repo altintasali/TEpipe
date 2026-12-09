@@ -95,8 +95,23 @@ The sample sheet has `sample`, `fastq_1`, `fastq_2`, `strandedness` and
   `chimera_novel_reads_matrix.tsv.gz` has, for the same rows, only the
   fragments touching the new part (the TE exon, an extension, a retained
   intron or a new splice), which the gene's annotated transcripts cannot
-  explain. To ask whether the chimera itself changes, test that matrix, or
-  the chimera against its gene (for example its share of the gene's count).
+  explain. Which counts to test depends on the question:
+  - *Does the chimera change?* Test `chimera_novel_reads_matrix.tsv.gz`
+    (DESeq2 or edgeR, `~ group`), with size factors or library sizes from
+    the whole `counts_matrix.tsv.gz`. It counts reads directly, so it does
+    not move when only the gene changes, and does not depend on how salmon
+    splits reads the chimera shares with the gene's isoforms: that split can
+    differ between two runs on the same reads, most for chimera rows.
+  - *Does it change apart from its gene?* Test the chimera row against its
+    gene row: both rows' counts per sample, `~ sample + part + group:part`
+    (DEXSeq's model), the `group:part` term. Splice-usage tests that compare
+    a feature with the gene's total (edgeR `diffSpliceDGE`, DEXSeq on
+    transcripts) include the chimera in that total and miss changes in a
+    chimera that carries most of its gene's reads.
+  - To test the salmon rows themselves, set
+    `count_matrix.salmon_extra: "--numGibbsSamples 30"` and divide the
+    counts by their quantification overdispersion (edgeR `catchSalmon` on
+    `results/count_matrix/salmon/<sample>`).
 - **QC report:** `results/qc/multiqc_report.html` with alignment,
   strandedness, sample PCA/clustering, chimera summaries and tool versions.
 

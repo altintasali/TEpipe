@@ -447,6 +447,8 @@ count_matrix:
   # Exon length used when a junction's gene-side site is intronic (bp).
   site_exon: 300
   keep_index: false
+  # Extra salmon quant options, e.g. "--numGibbsSamples 30" for edgeR
+  # catchSalmon (README: "One matrix for genes, chimeras and TE loci").
   salmon_extra: ""
 
 outputs:
