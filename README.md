@@ -101,7 +101,9 @@ The sample sheet has `sample`, `fastq_1`, `fastq_2`, `strandedness` and
     the whole `counts_matrix.tsv.gz`. It counts reads directly, so it does
     not move when only the gene changes, and does not depend on how salmon
     splits reads the chimera shares with the gene's isoforms: that split can
-    differ between two runs on the same reads, most for chimera rows.
+    differ between two runs on the same reads, most for chimera rows. With
+    short single-end reads fewer fragments reach the new part, and the
+    salmon rows divided by their overdispersion (below) find more changes.
   - *Does it change apart from its gene?* Test the chimera row against its
     gene row: both rows' counts per sample, `~ sample + part + group:part`
     (DEXSeq's model), the `group:part` term. Splice-usage tests that compare
@@ -111,7 +113,8 @@ The sample sheet has `sample`, `fastq_1`, `fastq_2`, `strandedness` and
   - To test the salmon rows themselves, set
     `count_matrix.salmon_extra: "--numGibbsSamples 30"` and divide the
     counts by their quantification overdispersion (edgeR `catchSalmon` on
-    `results/count_matrix/salmon/<sample>`).
+    `results/count_matrix/salmon/<sample>`, the chimera row = its models).
+    Undivided salmon rows give more false changes.
 - **QC report:** `results/qc/multiqc_report.html` with alignment,
   strandedness, sample PCA/clustering, chimera summaries and tool versions.
 
