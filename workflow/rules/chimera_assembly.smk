@@ -146,14 +146,14 @@ rule star_align_for_assembly:
     shell:
         # Same benign-exit-crash tolerance as star_align (rules/align.smk).
         "mkdir -p results/chimera/assembly/per_sample/star && "
-        "rm -rf {params.tmpdir} && "
-        "trap 'rm -rf {params.tmpdir}' EXIT; "
+        "T={params.tmpdir}.$$ && rm -rf $T && "
+        "trap 'rm -rf $T' EXIT; "
         "(STAR --runThreadN {threads} "
         "--genomeDir {input.idx} "
         "--readFilesIn {params.reads} "
         "{params.read_command} "
         "--outFileNamePrefix {params.prefix} "
-        "--outTmpDir {params.tmpdir} "
+        "--outTmpDir $T "
         "--outSAMtype BAM SortedByCoordinate "
         "--outSAMstrandField intronMotif "
         "{params.two_pass} "

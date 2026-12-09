@@ -158,15 +158,15 @@ rule count_matrix_star_index:
         STAR_ENV
     shell:
         # Same benign-exit-crash tolerance as star_index (rules/ref.smk).
-        "mkdir -p {output} && rm -rf {params.tmpdir} && "
-        "trap 'rm -rf {params.tmpdir}' EXIT; "
+        "mkdir -p {output} && T={params.tmpdir}.$$ && rm -rf $T && "
+        "trap 'rm -rf $T' EXIT; "
         "(STAR --runMode genomeGenerate "
         "--genomeDir {output} "
         "--genomeFastaFiles {input.fasta} "
         "--sjdbGTFfile {input.gtf} "
         "--sjdbOverhang {params.sjdb_overhang} "
         "{params.sj} "
-        "--outTmpDir {params.tmpdir} "
+        "--outTmpDir $T "
         "--outFileNamePrefix {output}/ "
         "--runThreadN {threads} "
         "{params.extra} "
@@ -209,14 +209,14 @@ rule count_matrix_star_align:
     shell:
         # Same benign-exit-crash tolerance as star_align (rules/align.smk).
         "mkdir -p results/count_matrix/star && "
-        "rm -rf {params.tmpdir} && "
-        "trap 'rm -rf {params.tmpdir}' EXIT; "
+        "T={params.tmpdir}.$$ && rm -rf $T && "
+        "trap 'rm -rf $T' EXIT; "
         "(STAR --runThreadN {threads} "
         "--genomeDir {input.idx} "
         "--readFilesIn {params.reads} "
         "{params.read_command} "
         "--outFileNamePrefix {params.prefix} "
-        "--outTmpDir {params.tmpdir} "
+        "--outTmpDir $T "
         "--outSAMtype None "
         "--quantMode TranscriptomeSAM "
         "--quantTranscriptomeSAMoutput BanSingleEnd_ExtendSoftclip "

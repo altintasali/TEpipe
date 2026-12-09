@@ -43,7 +43,11 @@ rule star_align:
     # so it never clutters results/ -- it holds ~a BAM's worth of per-thread
     # chunks that STAR merges and then deletes. A trap removes it even when
     # STAR crashes before its own cleanup (the known benign exit-time crash,
-    # see below), so nothing lingers in /tmp either.
+    # see below), so nothing lingers in /tmp either. The directory name ends
+    # in the job's shell PID ($T = <tmpdir>.$$): every STAR rule removes its
+    # directory first, and two TEpipe runs on one node (same sample names, or
+    # both building the count-matrix index) would otherwise remove each
+    # other's.
     input:
         unpack(star_input),
         idx=STAR_INDEX_DIR,
@@ -104,14 +108,14 @@ rule star_align:
         # "could not make temporary directory" if it already exists, so it is
         # rm -rf'd beforehand to clear stale leftovers from a crashed job.
         "mkdir -p results/star && "
-        "rm -rf {params.tmpdir} && "
-        "trap 'rm -rf {params.tmpdir}' EXIT; "
+        "T={params.tmpdir}.$$ && rm -rf $T && "
+        "trap 'rm -rf $T' EXIT; "
         "(STAR --runThreadN {threads} "
         "--genomeDir {input.idx} "
         "--readFilesIn {params.reads} "
         "{params.read_command} "
         "--outFileNamePrefix {params.prefix} "
-        "--outTmpDir {params.tmpdir} "
+        "--outTmpDir $T "
         "--outSAMtype BAM Unsorted "
         "{params.chim_out_type}"
         "{params.chim} "

@@ -36,14 +36,14 @@ rule star_align_pass1:
         # see that rule's comment. Success here means SJ.out.tab exists and
         # Log.final.out reports completion; there is no BAM to check.
         "mkdir -p results/star_pass1 && "
-        "rm -rf {params.tmpdir} && "
-        "trap 'rm -rf {params.tmpdir}' EXIT; "
+        "T={params.tmpdir}.$$ && rm -rf $T && "
+        "trap 'rm -rf $T' EXIT; "
         "(STAR --runThreadN {threads} "
         "--genomeDir {input.idx} "
         "--readFilesIn {params.reads} "
         "{params.read_command} "
         "--outFileNamePrefix {params.prefix} "
-        "--outTmpDir {params.tmpdir} "
+        "--outTmpDir $T "
         "--outSAMtype None "
         "> {log} 2>&1 "
         "|| (echo 'STAR exited non-zero; checking whether pass-1 output is "
