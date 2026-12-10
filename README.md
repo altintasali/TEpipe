@@ -105,8 +105,10 @@ The sample sheet has `sample`, `fastq_1`, `fastq_2`, `strandedness` and
     short single-end reads fewer fragments reach the new part, and the
     salmon rows divided by their overdispersion (below) find more changes.
   - *Does it change apart from its gene?* Test the chimera row against its
-    gene row: both rows' counts per sample, `~ sample + part + group:part`
-    (DEXSeq's model), the `group:part` term. Splice-usage tests that compare
+    gene row: both rows' counts per sample, with a factor `row` (`gene` or
+    `chimera`) saying which row each count is from, `~ sample + row +
+    group:row` (DEXSeq's model), the `group:row` term: a change in the
+    chimera's share of its gene between groups. Splice-usage tests that compare
     a feature with the gene's total (edgeR `diffSpliceDGE`, DEXSeq on
     transcripts) include the chimera in that total and miss changes in a
     chimera that carries most of its gene's reads.
