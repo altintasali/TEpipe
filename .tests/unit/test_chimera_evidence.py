@@ -191,8 +191,8 @@ def test_pairs_with_no_gene_or_te_are_dropped(tmp_path):
 
 
 def test_evidence_score(tmp_path):
-    """evidence_score = log2(reads + 1) + samples / 2 + 2 with an assembled
-    transcript, and no tier drawn on it."""
+    """evidence_score = log2(reads + 1) + log2(samples + 1) / 2 + 2 with an
+    assembled transcript, and no tier drawn on it."""
     junction = ("j1\tG1\tT1\tsf\tfam\tLINE\tyes\tte_initiated\tno\t1\t1\n"
                 "j2\tG2\tT2\tsf\tfam\tLINE\tyes\tte_initiated\tno\t2\t7\n"
                 "j3\tG3\tT3\tsf\tfam\tLINE\tyes\tte_initiated\tno\t1\t3\n")
@@ -200,7 +200,7 @@ def test_evidence_score(tmp_path):
     header, rows = run_evidence(tmp_path, junction, assembly)
     assert "confidence" not in header
     by = {r["gene_id"]: r["evidence_score"] for r in rows}
-    assert by == {"G1": "1.5", "G2": "4.0", "G3": "2.5", "G4": "2.0"}
+    assert by == {"G1": "1.5", "G2": "3.79", "G3": "2.5", "G4": "2.0"}
     assert [r["gene_id"] for r in rows] == ["G2", "G3", "G4", "G1"]
 
 

@@ -3,7 +3,7 @@
 
 This is the entry point users actually want: a look at the candidates without
 opening a TSV. It opens sorted by Score, candidates.tsv.gz's evidence_score
-(log2(reads + 1) + samples / 2 + 2 with an assembled transcript; see
+(log2(reads + 1) + log2(samples + 1) / 2, plus the assembly term; see
 chimera_evidence.py) -- the same order as the file. Score ranks a pair's own
 evidence; it is not a verdict, and no tier or cutoff is drawn on it. Every
 signal is still its own column, and MultiQC's native table (plot_type:
@@ -86,7 +86,7 @@ COLUMNS = [
      "the call -- a signal, not a filter; see the guide. Blank when "
      "chimera.te_mappability is off.", "fracna"),
     ("evidence_score", "Score",
-     "evidence_score in candidates.tsv.gz: log2(reads + 1) + samples / 2, "
+     "evidence_score in candidates.tsv.gz: log2(reads + 1) + log2(samples + 1) / 2, "
      "+ 2 + log2(TE cov / intron) / 2 when the assembly screen found the "
      "pair (reads = CR reads + SJ reads; samples = the larger of CR "
      "samples / SJ samples). Junction reads, the samples they come from, "
@@ -379,7 +379,7 @@ def main():
     ).format(shown=shown, n_total=len(rows), src=args.source_path,
              explorer=args.explorer_path)
     note_help = (
-        "<p>Score = log2(reads + 1) + samples / 2, + 2 when the assembly "
+        "<p>Score = log2(reads + 1) + log2(samples + 1) / 2, + 2 + log2(TE cov / intron) / 2 when the assembly "
         "screen found the pair; reads = CR reads + SJ reads, samples = the "
         "larger of CR samples / SJ samples. Tested outside the pipeline: "
         "junction reads, then the samples they come from, "

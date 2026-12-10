@@ -23,7 +23,7 @@ the screens' event tables with the same key.
 This table reports evidence and does not remove any pair. It sorts them by
 one score, which does not decide which pairs are real:
 
-  evidence_score    log2(reads + 1) + samples / 2, plus, if the assembly
+  evidence_score    log2(reads + 1) + log2(samples + 1) / 2, plus, if the assembly
                     screen found the pair, 2 + log2(assembly_te_cov_vs_intron)
                     / 2 (log2 clipped to [-3, 5], 0 without a ratio; the
                     pair's best shape), where reads = cr_reads + sj_reads and
@@ -649,7 +649,9 @@ def main():
         reads = p["cr_reads"] + p["sj_reads"]
         samples = max(p["cr_max_samples"], p["sj_max_samples"])
         # in_assembly is replaced by the pair-level flag below.
-        score = math.log2(reads + 1) + samples / 2
+        # log2: grows with recurrence but stays small in large cohorts
+        # (3.2 at 84 samples; samples / 2 gave 42 and swamped the rest)
+        score = math.log2(reads + 1) + math.log2(samples + 1) / 2
 
         rows.append({
             "gene_id": gene, "te_id": te,

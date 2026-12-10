@@ -372,7 +372,7 @@ evidence score below, which was tested before it was used.
 
 ## The evidence score
 
-`candidates.tsv.gz` carries `evidence_score` = log2(reads + 1) + samples / 2,
+`candidates.tsv.gz` carries `evidence_score` = log2(reads + 1) + log2(samples + 1) / 2,
 plus 2 + log2(`assembly_te_cov_vs_intron`) / 2 when the assembly screen found
 the pair, with reads = `cr_reads` + `sj_reads` and samples = the larger of
 `cr_max_samples` and `sj_max_samples`. The coverage term takes the pair's
@@ -387,7 +387,10 @@ anchor added little. A model fitted on all the columns did no better than
 this fixed score, and its weights would depend on sequencing depth and
 cohort size, so the score is not fitted. The coverage term was added later:
 it raised the ranking's AUC on every simulated and real (long-read) set
-tested, by up to 0.05, without changing which pairs come first.
+tested, by up to 0.05, without changing which pairs come first. The sample
+term was samples / 2 until then; it grew with the cohort (42 at 84 samples,
+more than reads and assembly together). log2(samples + 1) / 2 ranks as well
+on every set tested (2 to 8 samples) and is 3.2 at 84.
 
 No tier or cutoff is drawn on it. Support rises smoothly with the score, so
 any cut would be arbitrary, and a tier reads as a verdict (see above). To

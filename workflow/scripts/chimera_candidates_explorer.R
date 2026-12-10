@@ -278,7 +278,7 @@ descriptions <- c(
           "no SJ read backs the call -- a signal, not a",
           "filter; see the report's guide. Blank when",
           "chimera.te_mappability is off."),
-    paste("evidence_score in candidates.tsv.gz: log2(reads + 1) + samples / 2,",
+    paste("evidence_score in candidates.tsv.gz: log2(reads + 1) + log2(samples + 1) / 2,",
           "+ 2 + log2(TE cov / intron) / 2 when the assembly screen found the",
           "pair (reads = CR reads + SJ reads; samples = the larger of CR",
           "samples / SJ samples). The table",
