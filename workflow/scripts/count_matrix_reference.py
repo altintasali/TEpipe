@@ -482,7 +482,7 @@ def main():
             # 31 bp: salmon's default k-mer size; anything shorter cannot be
             # indexed and gets no reads anyway
             if d["chrom"] in chroms and d["end"] - d["start"] >= 31:
-                put(f"TE:{d['te_id']}", d["name"], "te", d["chrom"], d["strand"] if d["strand"] in "+-" else "+",
+                put(f"TE:{d['te_id']}", f"TE:{d['name']}", "te", d["chrom"], d["strand"] if d["strand"] in "+-" else "+",
                     [(d["start"], d["end"])])
                 n_te += 1
     m = pd.DataFrame(rows, columns=["model_id", "gene_id", "te_id", "chimera_type",

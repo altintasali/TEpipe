@@ -78,7 +78,8 @@ The sample sheet has `sample`, `fastq_1`, `fastq_2`, `strandedness` and
   per new chimera shape (`CHIM:<gene>:<te>:<type>:<status>:replaces_exons` or
   `:keeps_exons`; status `novel`, `extended`, or `antisense` for a transcript
   starting in the TE and running opposite the gene), per TE-initiated
-  transcript with no gene (`TETX:<te_id>`) and per TE copy, and counts each
+  transcript with no gene (`TETX:<te_id>`) and per TE copy
+  (`TE:<te_id>:<subfamily>:<family>:<class>`), and counts each
   read once -- except that an assembled transcript carrying two shapes counts
   towards both (`n_shared_targets`). Stacking the TElocal and chimera
   matrices above instead counts a chimera's reads in its gene row too.

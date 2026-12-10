@@ -155,8 +155,8 @@ def main():
         n_shared_targets=("shared", "sum")).reset_index()
     info["gene_id"] = [f.split(":")[1] if k == "chimera" else (f if k == "gene" else ".")
                        for f, k in zip(info.feature, info.kind)]
-    info["te"] = [f.split(":")[2] if k == "chimera" else (f.split(":", 1)[1] if k == "te_transcript"
-                                                            else (f if k == "te" else "."))
+    info["te"] = [f.split(":")[2] if k == "chimera" else (f.split(":", 1)[1] if k in ("te_transcript", "te")
+                                                            else ".")
                   for f, k in zip(info.feature, info.kind)]
     info = info.sort_values("kind", key=lambda s: s.map(order), kind="stable")
     info = annotate(info, a)
