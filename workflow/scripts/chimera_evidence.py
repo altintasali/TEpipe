@@ -23,13 +23,16 @@ the screens' event tables with the same key.
 This table reports evidence and does not remove any pair. It sorts them by
 one score, which does not decide which pairs are real:
 
-  evidence_score    log2(reads + 1) + samples / 2 + 2 if the assembly screen
-                    found the pair, where reads = cr_reads + sj_reads and
+  evidence_score    log2(reads + 1) + samples / 2, plus, if the assembly
+                    screen found the pair, 2 + log2(assembly_te_cov_vs_intron)
+                    / 2 (log2 clipped to [-3, 5], 0 without a ratio; the
+                    pair's best shape), where reads = cr_reads + sj_reads and
                     samples = max(cr_max_samples, sj_max_samples). Junction
-                    reads, the samples they come from and an assembled
-                    transcript were the columns that separated real calls
-                    from false ones; a model fitted on all the columns did
-                    no better (tested outside TEpipe). The file is sorted by
+                    reads, the samples they come from, an assembled
+                    transcript and its TE exon standing above intronic
+                    coverage were the columns that separated real calls from
+                    false ones; a model fitted on all the columns did no
+                    better (tested outside TEpipe). The file is sorted by
                     it, highest first. No tier or cutoff is drawn on it:
                     support rises smoothly with it, so any cut is arbitrary.
 
@@ -249,6 +252,15 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from chimera_exon_context import CALL_KINDS
 from gz_io import open_read, open_write
+
+
+def cov_term(ratio):
+    """log2 of assembly_te_cov_vs_intron, clipped to [-3, 5]; 0 without one
+    ("."). A TE exon covered no more than the gene's introns (ratio near 1
+    or below) is what pre-mRNA alone would give."""
+    if ratio in (None, ".", ""):
+        return 0.0
+    return min(5.0, max(-3.0, math.log2(max(float(ratio), 0.1))))
 
 
 def load(path):
@@ -698,15 +710,22 @@ def main():
     # model), so they often type the same chimera differently; requiring the
     # exact shape would hide most cross-screen support. The assembly bonus in
     # evidence_score follows the pair too.
-    pair_screens = {}
+    # The coverage term follows the pair as well: its best shape's
+    # log2(assembly_te_cov_vs_intron), a shape without one counting as 0.
+    pair_screens, pair_cov = {}, {}
     for r in rows:
-        pair_screens.setdefault((r["gene_id"], r["te_id"]), set()).update(
-            r["shape_found_by"].split("+"))
+        k = (r["gene_id"], r["te_id"])
+        pair_screens.setdefault(k, set()).update(r["shape_found_by"].split("+"))
+        c = r["assembly_te_cov_vs_intron"]
+        pair_cov[k] = max(pair_cov.get(k, -3.0), cov_term(c))
     for r in rows:
-        screens = pair_screens[(r["gene_id"], r["te_id"])]
+        k = (r["gene_id"], r["te_id"])
+        screens = pair_screens[k]
         r["found_by"] = "+".join(s for s in ("cr", "assembly", "sj") if s in screens)
         r["n_screens"] = len(screens)
-        r["evidence_score"] = round(r["evidence_score"] + 2 * ("assembly" in screens), 2)
+        if "assembly" in screens:
+            r["evidence_score"] += 2 + pair_cov[k] / 2
+        r["evidence_score"] = round(r["evidence_score"], 2)
 
     # One TE copy, several genes, assembly only: StringTie can join the exons
     # of upstream (often paralogous) genes, through multi-mapped reads, to a

@@ -372,17 +372,22 @@ evidence score below, which was tested before it was used.
 
 ## The evidence score
 
-`candidates.tsv.gz` carries `evidence_score` = log2(reads + 1) + samples / 2
-+ 2 when the assembly screen found the pair, with reads = `cr_reads` +
-`sj_reads` and samples = the larger of `cr_max_samples` and
-`sj_max_samples`. The file is sorted by it, highest first.
+`candidates.tsv.gz` carries `evidence_score` = log2(reads + 1) + samples / 2,
+plus 2 + log2(`assembly_te_cov_vs_intron`) / 2 when the assembly screen found
+the pair, with reads = `cr_reads` + `sj_reads` and samples = the larger of
+`cr_max_samples` and `sj_max_samples`. The coverage term takes the pair's
+best shape, clips the log2 to [-3, 5] and is 0 without a ratio: an assembled
+TE exon covered no more than the gene's introns is what pre-mRNA alone gives,
+and loses up to 1.5. The file is sorted by it, highest first.
 
 It was chosen and tested outside the pipeline. Junction reads, then the
 samples they come from, then an assembled transcript separated real pairs
 from false ones; mappability, the unique-read fraction and the junction
 anchor added little. A model fitted on all the columns did no better than
 this fixed score, and its weights would depend on sequencing depth and
-cohort size, so the score is not fitted.
+cohort size, so the score is not fitted. The coverage term was added later:
+it raised the ranking's AUC on every simulated and real (long-read) set
+tested, by up to 0.05, without changing which pairs come first.
 
 No tier or cutoff is drawn on it. Support rises smoothly with the score, so
 any cut would be arbitrary, and a tier reads as a verdict (see above). To

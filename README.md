@@ -67,7 +67,7 @@ The sample sheet has `sample`, `fastq_1`, `fastq_2`, `strandedness` and
 - **Chimera candidates:** `results/chimera/candidates.tsv.gz` lists every
   gene-TE chimera, one row per shape (below), with the evidence from all
   screens, sorted by `evidence_score`
-  (junction reads, samples, assembled transcript; see
+  (junction reads, samples, assembled transcript and its TE coverage; see
   `docs/chimera-evidence.md`). `candidates_explorer.html` is the same table,
   searchable and sortable in the browser.
 - **Chimera counts:** `gene_te_chimera_counts_matrix.tsv.gz` in

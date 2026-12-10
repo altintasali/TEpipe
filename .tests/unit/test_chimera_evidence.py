@@ -204,6 +204,18 @@ def test_evidence_score(tmp_path):
     assert [r["gene_id"] for r in rows] == ["G2", "G3", "G4", "G1"]
 
 
+def test_coverage_term():
+    """log2(assembly_te_cov_vs_intron) clipped to [-3, 5], 0 without a ratio;
+    evidence_score adds half of it for pairs the assembly found."""
+    sys.path.insert(0, str(SCRIPT.parent))
+    from chimera_evidence import cov_term
+    assert cov_term(".") == 0.0 and cov_term(None) == 0.0
+    assert cov_term("4") == 2.0
+    assert cov_term("1") == 0.0
+    assert cov_term("0") == -3.0, "below 0.1 counts as 0.1, then clipped"
+    assert cov_term("1000") == 5.0
+
+
 def test_assembly_only_pair_with_a_nearer_gene_is_left_out(tmp_path):
     """One TE copy assembled with three genes: the nearest keeps its pair, a
     farther assembly-only pair is left out, a farther pair a junction screen

@@ -178,7 +178,8 @@ col_or_dot <- function(name) {
 # counts, transcript IDs, flag strings) folded into
 # whichever block they belong to.
 # evidence_score from candidates.tsv.gz; computed for a table written before
-# the column existed (same formula as chimera_evidence.py)
+# the column existed (chimera_evidence.py's formula from then, without the
+# coverage term)
 score <- if ("evidence_score" %in% names(candidates)) {
     suppressWarnings(as.numeric(candidates$evidence_score))
 } else {
@@ -278,8 +279,9 @@ descriptions <- c(
           "filter; see the report's guide. Blank when",
           "chimera.te_mappability is off."),
     paste("evidence_score in candidates.tsv.gz: log2(reads + 1) + samples / 2,",
-          "+ 2 when the assembly screen found the pair (reads = CR reads + SJ",
-          "reads; samples = the larger of CR samples / SJ samples). The table",
+          "+ 2 + log2(TE cov / intron) / 2 when the assembly screen found the",
+          "pair (reads = CR reads + SJ reads; samples = the larger of CR",
+          "samples / SJ samples). The table",
           "opens sorted by it. A ranking of the pair's own evidence, not a",
           "verdict -- no cutoff is drawn on it."),
     paste("How many of the 3 independent detection screens called this",

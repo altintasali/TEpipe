@@ -87,9 +87,10 @@ COLUMNS = [
      "chimera.te_mappability is off.", "fracna"),
     ("evidence_score", "Score",
      "evidence_score in candidates.tsv.gz: log2(reads + 1) + samples / 2, "
-     "+ 2 when the assembly screen found the pair (reads = CR reads + SJ "
-     "reads; samples = the larger of CR samples / SJ samples). Junction "
-     "reads, the samples they come from and an assembled transcript were "
+     "+ 2 + log2(TE cov / intron) / 2 when the assembly screen found the "
+     "pair (reads = CR reads + SJ reads; samples = the larger of CR "
+     "samples / SJ samples). Junction reads, the samples they come from, "
+     "an assembled transcript and its TE coverage above the introns were "
      "what separated real pairs from false ones in testing; the "
      "table opens sorted by it. A ranking of the pair's own evidence, not "
      "a verdict -- no cutoff is drawn on it.", "float"),
@@ -285,7 +286,8 @@ def main():
 
     # Highest Score first, ties by gene label then TE. candidates.tsv.gz is
     # already in this order (by gene_id); evidence_score is computed here
-    # for a table written before the column existed.
+    # for a table written before the column existed (the formula from then,
+    # without the coverage term).
     for r in rows:
         if r.get("evidence_score", ".") in (".", ""):
             reads = _int(r.get("cr_reads")) + _int(r.get("sj_reads"))
