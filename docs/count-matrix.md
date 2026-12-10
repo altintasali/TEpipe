@@ -1,0 +1,77 @@
+# The count matrix: genes, chimeras and TE copies
+
+Set `count_matrix.enabled: true` (off by default). TEpipe builds a transcript
+model for each new chimera call (`novel`, `extended`, antisense
+`te_initiated`) seen in at least `count_matrix.min_samples` samples (2 by
+default): junction reads in that many samples, or an assembled transcript
+expressed there. It maps the reads once more with the same STAR settings onto
+GENCODE + the models + every TE copy, and salmon assigns each read to one of
+them. This costs a second STAR index (about 30 GB on disk for mouse, deleted
+afterwards) and one more STAR pass per sample.
+
+Output, in `results/count_matrix/`:
+
+| File | Contents |
+|---|---|
+| `counts_matrix.tsv.gz` | one row per gene, chimera shape, TE-initiated transcript and TE copy; one column per sample |
+| `features.tsv.gz` | what each row is (below) |
+| `chimera_novel_reads_matrix.tsv.gz` | for the chimera and TETX rows, only the fragments touching the new part |
+
+## Rows
+
+| `kind` | Row name | What it is |
+|---|---|---|
+| `gene` | `ENSMUSG…` (the GTF gene_id) | every annotated gene, summed over its transcripts |
+| `chimera` | `CHIM:<gene>:<te>:<type>:<status>:replaces_exons` or `…:keeps_exons` | one new gene-TE shape; status `novel`, `extended`, or `antisense` (a transcript starting in the TE and running opposite the gene) |
+| `te_transcript` | `TETX:<te_id>` | a spliced transcript the assembly found starting in a TE, with no gene; the gene-less counterpart of a `te_initiated` chimera |
+| `te` | `TE:<te_id>:<subfamily>:<family>:<class>` | one annotated TE copy, unspliced |
+
+Each read is counted once, except that an assembled transcript carrying two
+shapes counts towards both (`n_shared_targets`). Stacking the TElocal and
+chimera matrices instead counts a chimera's reads in its gene row too. Reads
+that fit no gene, model or TE copy (intronic, intergenic) are not counted.
+
+`features.tsv.gz` annotates each row: gene name, TE subfamily / family /
+class, and for chimera rows the classification plus the candidate's TE
+position, distance, orientation, mappability, screens and evidence score. For
+an antisense row, `antisense_overlap_frac` is the share of the transcript on
+the gene's exons: on an unstranded library salmon cannot tell those reads from
+the gene's.
+
+**`TE:` rows are not TE expression.** A fragment counts towards a TE copy only
+if it lies wholly inside it. Fragments that run from an intron or exon into
+the TE fit neither, and are left out. Short copies (SINEs) keep almost no
+reads. These rows are there so reads inside TEs do not inflate the gene and
+chimera rows. For TE expression per copy or family, use `results/telocal/` or
+`results/tecount/`.
+
+## Which counts to test
+
+**A chimera row is an isoform estimate.** Its model is mostly the gene's own
+exons (`novel_fraction` in `features.tsv.gz`; the median is 7-36% depending on
+the type), so its count can change because the gene changes, not the chimera.
+`chimera_novel_reads_matrix.tsv.gz` has, for the same rows, only the
+fragments touching the new part (the TE exon, an extension, a retained intron
+or a new splice), which the gene's annotated transcripts cannot explain.
+
+- *Does the chimera change?* Test `chimera_novel_reads_matrix.tsv.gz`
+  (DESeq2 or edgeR, `~ group`), with size factors or library sizes from the
+  whole `counts_matrix.tsv.gz`. It counts reads directly, so it does not move
+  when only the gene changes, and does not depend on how salmon splits reads
+  the chimera shares with the gene's isoforms: that split can differ between
+  two runs on the same reads, most for chimera rows. With short single-end
+  reads fewer fragments reach the new part, and the salmon rows divided by
+  their overdispersion (below) find more changes.
+- *Does it change apart from its gene?* Test the chimera row against its gene
+  row: both rows' counts per sample, with a factor `kind` (`gene` or
+  `chimera`, the `kind` column of `features.tsv.gz`) saying which row each
+  count is from, `~ sample + kind + group:kind` (DEXSeq's model), the
+  `group:kind` term: a change in the chimera's share of its gene between
+  groups. Splice-usage tests that compare a feature with the gene's total
+  (edgeR `diffSpliceDGE`, DEXSeq on transcripts) include the chimera in that
+  total and miss changes in a chimera that carries most of its gene's reads.
+- To test the salmon rows themselves, set
+  `count_matrix.salmon_extra: "--numGibbsSamples 30"` and divide the counts by
+  their quantification overdispersion (edgeR `catchSalmon` on
+  `results/count_matrix/salmon/<sample>`, the chimera row = its models).
+  Undivided salmon rows give more false changes.

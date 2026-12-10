@@ -11,7 +11,8 @@
 files to gene + transposable element (TE) counts
 ([TEcount](https://github.com/mhammell-laboratory/TEtranscripts) per family,
 TElocal per copy) and to gene-TE chimeric transcripts from three independent
-screens, all summarised in one MultiQC report.
+screens, all summarised in one MultiQC report. Optionally, it also counts
+genes, chimeras and TE copies together in one matrix.
 
 ```mermaid
 flowchart LR
@@ -24,6 +25,8 @@ flowchart LR
     rdev --> cand["Gene-TE candidates<br/>(evidence + one score)"]
     asm --> cand
     sjdev --> cand
+    cand -.-> cm["Count matrix (optional)<br/>genes + chimeras + TE copies<br/>(STAR + salmon)"]
+    trim -.-> cm
     quant --> report["MultiQC report"]
     cand --> report
 ```
@@ -44,6 +47,22 @@ source workflow/scripts/activate-env.sh
 Or with conda: `conda env create -f workflow/environment.yaml && conda activate tepipe`.
 Custom install paths, pinned releases and upgrading: [Installation](https://github.com/altintasali/TEpipe/wiki/Installation).
 
+## What you need
+
+- **FASTQ files:** paired- or single-end, plain or gzipped; one sample
+  sequenced over several lanes is merged for you.
+- **A sample sheet** (`samples.csv`): `sample`, `fastq_1`, `fastq_2`,
+  `strandedness` (`auto` detects it) and `condition`. An nf-core/rnaseq sample
+  sheet works as-is.
+- **A genome FASTA** and a **gene GTF** (GENCODE or Ensembl), plain or gzipped.
+- **The TEtranscripts TE GTF** for the same genome build, from the
+  [TEtranscripts authors](https://www.mghlab.org/software/tetranscripts). A
+  generic RepeatMasker GTF does not work.
+- **Optional, built if missing:** a STAR index and a TElocal `.locInd` index.
+  Prebuilt ones save time and memory.
+- **A machine with enough memory:** about 32 GB for STAR on a mouse or human
+  genome, more to build its index.
+
 ## Quick start
 
 ```bash
@@ -56,74 +75,26 @@ cp config/samples.example.csv input/samples.csv      # (input/ is gitignored)
 snakemake --cores 16
 ```
 
-The sample sheet has `sample`, `fastq_1`, `fastq_2`, `strandedness` and
-`condition` columns; an nf-core/rnaseq sample sheet works as-is.
-
 ## What you get
 
 - **Gene + TE counts:** `results/tecount/` (per TE family) and
-  `results/telocal/` (per TE copy). Each has a `counts_matrix.tsv.gz` ready for
+  `results/telocal/` (per TE copy), each with a `counts_matrix.tsv.gz` for
   DESeq2 or edgeR.
-- **Chimera candidates:** `results/chimera/candidates.tsv.gz` lists every
-  gene-TE chimera, one row per shape (below), with the evidence from all
-  screens, sorted by `evidence_score`
-  (junction reads, samples, assembled transcript and its TE coverage; see
-  `docs/chimera-evidence.md`). `candidates_explorer.html` is the same table,
-  searchable and sortable in the browser.
+- **Chimera candidates:** `results/chimera/candidates.tsv.gz`, one row per
+  gene-TE chimera shape with the evidence from all three screens, sorted by
+  `evidence_score` ([how it is built](docs/chimera-evidence.md)).
+  `candidates_explorer.html` is the same table, searchable in the browser.
 - **Chimera counts:** `gene_te_chimera_counts_matrix.tsv.gz` in
-  `results/chimera/assembly/` and `results/chimera/splice_junctions/`, one
-  column per sample, also ready for differential analysis with DESeq2 or edgeR.
-- **One matrix for genes, chimeras and TE loci** (`count_matrix.enabled`, off
-  by default): `results/count_matrix/counts_matrix.tsv.gz` has a row per gene,
-  per new chimera shape (`CHIM:<gene>:<te>:<type>:<status>:replaces_exons` or
-  `:keeps_exons`; status `novel`, `extended`, or `antisense` for a transcript
-  starting in the TE and running opposite the gene), per TE-initiated
-  transcript with no gene (`TETX:<te_id>`) and per TE copy
-  (`TE:<te_id>:<subfamily>:<family>:<class>`), and counts each
-  read once -- except that an assembled transcript carrying two shapes counts
-  towards both (`n_shared_targets`). Stacking the TElocal and chimera
-  matrices above instead counts a chimera's reads in its gene row too.
-  `features.tsv.gz` annotates each row: gene name, TE subfamily / family /
-  class, and for chimera rows the classification below plus the candidate's
-  TE position, distance, orientation, mappability, screens and evidence score.
-  For an antisense row, `antisense_overlap_frac` is the share of the
-  transcript on the gene's exons: on an unstranded library salmon cannot tell
-  those reads from the gene's.
-  **A chimera row is an isoform estimate.** Its model is mostly the gene's
-  own exons (`novel_fraction`, the second column after `kind` in
-  `features.tsv.gz`; the median is 7-36% depending on the type), so its count
-  can change because the gene changes, not the chimera.
-  `chimera_novel_reads_matrix.tsv.gz` has, for the same rows, only the
-  fragments touching the new part (the TE exon, an extension, a retained
-  intron or a new splice), which the gene's annotated transcripts cannot
-  explain. Which counts to test depends on the question:
-  - *Does the chimera change?* Test `chimera_novel_reads_matrix.tsv.gz`
-    (DESeq2 or edgeR, `~ group`), with size factors or library sizes from
-    the whole `counts_matrix.tsv.gz`. It counts reads directly, so it does
-    not move when only the gene changes, and does not depend on how salmon
-    splits reads the chimera shares with the gene's isoforms: that split can
-    differ between two runs on the same reads, most for chimera rows. With
-    short single-end reads fewer fragments reach the new part, and the
-    salmon rows divided by their overdispersion (below) find more changes.
-  - *Does it change apart from its gene?* Test the chimera row against its
-    gene row: both rows' counts per sample, with a factor `kind` (`gene` or
-    `chimera`, the `kind` column of `features.tsv.gz`) saying which row each
-    count is from, `~ sample + kind + group:kind` (DEXSeq's model), the
-    `group:kind` term: a change in the chimera's share of its gene between
-    groups. Splice-usage tests that compare
-    a feature with the gene's total (edgeR `diffSpliceDGE`, DEXSeq on
-    transcripts) include the chimera in that total and miss changes in a
-    chimera that carries most of its gene's reads.
-  - To test the salmon rows themselves, set
-    `count_matrix.salmon_extra: "--numGibbsSamples 30"` and divide the
-    counts by their quantification overdispersion (edgeR `catchSalmon` on
-    `results/count_matrix/salmon/<sample>`, the chimera row = its models).
-    Undivided salmon rows give more false changes.
+  `results/chimera/assembly/` and `results/chimera/splice_junctions/`.
+- **One matrix for genes, chimeras and TE copies** (optional,
+  `count_matrix.enabled`): `results/count_matrix/`, with each read counted
+  once. Row types, and which counts to test for a chimera change:
+  [docs/count-matrix.md](docs/count-matrix.md).
 - **QC report:** `results/qc/multiqc_report.html` with alignment,
   strandedness, sample PCA/clustering, chimera summaries and tool versions.
 
-TEpipe does **not** run differential expression and does **not** score or rank
-chimeras: candidates are evidence to sort, filter and check by eye.
+TEpipe does **not** run differential expression, and draws no cutoff on
+chimeras: the score sorts them, it does not decide which are real.
 
 ## The three chimera screens
 
@@ -206,16 +177,10 @@ under all three screens: `chimera.chimeric_reads`, `chimera.assembly` and
 genomes such as human and mouse. On poorly annotated TEs, or to save time, set
 `chimera.assembly.enabled: false` and keep the other two screens.
 
-**Genes, chimeras and TE loci in one count matrix.** Set
-`count_matrix.enabled: true`. TEpipe builds a transcript model for each new
-call (`novel`, `extended`, antisense `te_initiated`) seen in at least
-`count_matrix.min_samples` samples (2 by default): junction reads in that many
-samples, or an assembled transcript expressed there. It maps
-the reads once more with the same STAR settings, onto GENCODE + the models +
-every TE copy, and lets salmon assign each read to one of them. It costs a
-second STAR index (about 30 GB on disk for mouse, deleted afterwards) and one
-more STAR pass per sample. Reads that fit no gene, model or TE copy (intronic,
-intergenic) are not counted.
+**Genes, chimeras and TE copies in one count matrix.** Set
+`count_matrix.enabled: true`. It costs a second STAR index (about 30 GB on
+disk for mouse, deleted afterwards) and one more STAR pass per sample; see
+[docs/count-matrix.md](docs/count-matrix.md).
 
 ## Documentation
 
@@ -223,7 +188,7 @@ Everything else is in the **[wiki](https://github.com/altintasali/TEpipe/wiki)**
 
 - **Running:** [Installation](https://github.com/altintasali/TEpipe/wiki/Installation) · [Configuration Reference](https://github.com/altintasali/TEpipe/wiki/Configuration-Reference) · [Command-Line Interface](https://github.com/altintasali/TEpipe/wiki/Command-Line-Interface) · [Running the Pipeline](https://github.com/altintasali/TEpipe/wiki/Running-the-Pipeline) · [HPC and SLURM](https://github.com/altintasali/TEpipe/wiki/HPC-and-SLURM) · [Resource Usage and Reports](https://github.com/altintasali/TEpipe/wiki/Resource-Usage-and-Reports)
 - **How it works:** [Strandedness and STAR 2-pass](https://github.com/altintasali/TEpipe/wiki/Strandedness-and-STAR-2-pass) · [TEcounts Sample-QC](https://github.com/altintasali/TEpipe/wiki/TEcounts-Sample-QC) · [TElocal](https://github.com/altintasali/TEpipe/wiki/TElocal) · [Chimera Detection](https://github.com/altintasali/TEpipe/wiki/Chimera-Detection)
-- **Results:** [Interpreting Your Results](https://github.com/altintasali/TEpipe/wiki/Interpreting-Your-Results) · [Output Layout](https://github.com/altintasali/TEpipe/wiki/Output-Layout) · [Chimera evidence measurements](docs/chimera-evidence.md) (what has been measured about each signal, and what hasn't)
+- **Results:** [Interpreting Your Results](https://github.com/altintasali/TEpipe/wiki/Interpreting-Your-Results) · [Output Layout](https://github.com/altintasali/TEpipe/wiki/Output-Layout) · [Count matrix](docs/count-matrix.md) · [Chimera evidence measurements](docs/chimera-evidence.md) (what has been measured about each signal, and what hasn't)
 
 ## Notes
 
