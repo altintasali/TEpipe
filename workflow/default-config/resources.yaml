@@ -363,7 +363,7 @@ resources:
     # sample count.
     threads: 1
     mem_mb: 500
-    runtime: 15
+    runtime: 30
 
   tecount_qc_transform:
     # DESeq2 vst/rlog on the TEcounts counts matrix; R is single-threaded.
