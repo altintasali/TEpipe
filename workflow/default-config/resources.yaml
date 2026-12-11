@@ -233,9 +233,11 @@ resources:
     mem_mb: 56000
     runtime: 600
 
+  # mem_mb 40000: a mouse sample with a 5.6 GB transcriptome BAM (26M reads,
+  # 850k equivalence classes) ran out of memory at 16 GB.
   count_matrix_salmon:
     threads: 8
-    mem_mb: 16000
+    mem_mb: 40000
     runtime: 240
 
   count_matrix_aggregate:
