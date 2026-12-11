@@ -709,10 +709,12 @@ resources:
     mem_mb: 4000
     runtime: 30
 
+  # runtime 120: with 84 samples the job finished its work but was killed at
+  # 30 min while Snakemake checked its ~1,000 inputs on slow shared storage.
   benchmark_summary:
     threads: 1
     mem_mb: 2000
-    runtime: 30
+    runtime: 120
 
   config_used:
     threads: 1
