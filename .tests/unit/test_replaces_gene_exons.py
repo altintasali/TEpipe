@@ -56,7 +56,8 @@ def status(ex, k, te_seg, introns, gene_exons):
 
 
 def m_track(m, gene_exons):
-    import tempfile, os
+    import os
+    import tempfile
     fd, p = tempfile.mkstemp(suffix=".bed")
     with os.fdopen(fd, "w") as fh:
         for s, e in gene_exons:

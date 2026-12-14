@@ -38,13 +38,13 @@ def setup(tmp_path):
                     "--genes", tmp_path / "genes.bed", "--exons", tmp_path / "exons.bed",
                     "--te", tmp_path / "te.bed", "--out", tmp_path / "reg.bed",
                     "--merged", tmp_path / "merged.bed"], check=True)
-    return [l.rstrip("\n").split("\t") for l in open(tmp_path / "reg.bed")]
+    return [line.rstrip("\n").split("\t") for line in open(tmp_path / "reg.bed")]
 
 
 def test_regions(tmp_path):
     reg = setup(tmp_path)
     by = {}
-    for c, s, e, name in reg:
+    for _c, s, e, name in reg:
         by.setdefault(name, []).append((int(s), int(e)))
     assert by["0:te"] == [(5000, 5300)]
     # background: the gene's intronic sequence outside the assembled exon,
@@ -81,7 +81,7 @@ def test_combine(tmp_path):
 
 def test_sum_reads_one_depth_stream(tmp_path):
     reg = setup(tmp_path)
-    merged = [l.split("\t") for l in open(tmp_path / "merged.bed")]
+    merged = [line.split("\t") for line in open(tmp_path / "merged.bed")]
     # merged spans cover every region, without overlap
     assert all(int(e) > int(s) for _, s, e in merged)
     assert sum(int(e) - int(s) for _, s, e in merged) <= sum(int(e) - int(s) for _, s, e, _ in reg)
@@ -89,6 +89,6 @@ def test_sum_reads_one_depth_stream(tmp_path):
     stream = "".join(f"chr1\t{p}\t2\n" for _, s, e in merged for p in range(int(s) + 1, int(e) + 1))
     out = subprocess.run([sys.executable, SCRIPT, "sum", "--regions", tmp_path / "reg.bed"],
                          input=stream, capture_output=True, text=True, check=True).stdout
-    got = {f[3]: (int(f[2]) - int(f[1]), int(f[4])) for f in (l.split("\t") for l in out.splitlines())}
+    got = {f[3]: (int(f[2]) - int(f[1]), int(f[4])) for f in (line.split("\t") for line in out.splitlines())}
     assert set(got) == {n for *_, n in reg}
     assert all(total == 2 * length for length, total in got.values())

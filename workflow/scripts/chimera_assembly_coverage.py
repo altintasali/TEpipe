@@ -32,7 +32,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gz_io import open_read, open_write  # noqa: E402
+from gz_io import open_read, open_write
 
 STATUSES = ("novel", "extended", "antisense")
 BG_BP = 20_000   # intronic background per row, nearest first
@@ -80,7 +80,8 @@ def intronic_background(gs, ge, chrom_exons, starts, xs, xe):
     if pos < ge:
         free.append((pos, ge))
     free = [(s, e) for s, e in free if e > s]
-    dist = lambda iv: 0 if iv[0] < xe and iv[1] > xs else min(abs(iv[0] - xe), abs(xs - iv[1]))
+    def dist(iv):
+        return 0 if iv[0] < xe and iv[1] > xs else min(abs(iv[0] - xe), abs(xs - iv[1]))
     out, left = [], BG_BP
     for s, e in sorted(free, key=dist):
         if left <= 0:
@@ -192,7 +193,8 @@ def combine(args):
             best = max(per, key=lambda d: d.get(k + "te", -1), default={})
             t, bg = best.get(k + "te"), best.get(k + "bg")
             ratio = "." if t is None or bg is None else round(t / max(bg, BG_FLOOR), 1)
-            fmt = lambda x: "." if x is None else round(x, 2)
+            def fmt(x):
+                return "." if x is None else round(x, 2)
             out.write("\t".join([r[c] for c in KEY] + [str(fmt(t)), str(fmt(bg)),
                                                       str(ratio)]) + "\n")
 

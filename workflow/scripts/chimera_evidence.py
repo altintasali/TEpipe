@@ -741,7 +741,7 @@ def main():
         if "assembly" in r["found_by"].split("+"):
             asm_genes.setdefault(r["te_id"], []).append(r)
     drop = set()
-    for te, rs in asm_genes.items():
+    for rs in asm_genes.values():
         dists = [r["te_gene_distance_bp"] for r in rs]
         if len(rs) < 2 or any(d == "." for d in dists):
             continue

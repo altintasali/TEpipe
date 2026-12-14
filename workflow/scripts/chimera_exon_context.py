@@ -160,7 +160,7 @@ def te_exon_partners(junctions, max_exon=MAX_TE_EXON_BP):
     exon te_exonized; requiring the exit from the same TE copy missed TE
     exons that are only partly TE."""
     ins, outs = {}, {}
-    for key, direction, gene, te, strand, s, e, ctype in junctions:
+    for key, direction, gene, _te, strand, s, e, ctype in junctions:
         if strand not in ("+", "-") or gene in (None, ".", ""):
             continue
         te_side = direction in ("gene_to_te", "te_to_gene")

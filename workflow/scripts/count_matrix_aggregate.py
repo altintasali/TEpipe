@@ -57,9 +57,8 @@ import sys
 import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from chimera_exon_context import chimera_id  # noqa: E402
-from gz_io import open_write  # noqa: E402
-
+from chimera_exon_context import chimera_id
+from gz_io import open_write
 
 CAND_COLS = ["chimera_status", "replaces_gene_exons", "splice_site", "te_position",
              "te_gene_distance_bp", "te_orientation", "te_bidirectional", "te_mappability_bin", "found_by",

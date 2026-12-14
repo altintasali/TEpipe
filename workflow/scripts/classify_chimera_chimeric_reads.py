@@ -496,9 +496,8 @@ def main():
         # te_initiated/terminated/exonized would require comparing
         # coordinates across two different chromosomes.
         if direction in ("gene_to_te", "te_to_gene") and gene_span and te_span and same_chrom:
-            gst = gene_strand
 
-            if direction == "te_to_gene":
+            if direction == "te_to_gene":  # noqa: SIM108 (each branch documents its rule)
                 # Donor in TE, acceptor in a gene exon: the TE is
                 # transcript-upstream of the exon it splices into, whatever
                 # its genomic coordinate relative to the gene's overall

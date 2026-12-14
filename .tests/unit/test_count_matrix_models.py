@@ -1,16 +1,14 @@
 """count_matrix_reference.py + count_matrix_aggregate.py: which chimera
 calls become count-matrix rows, and how a model carrying several shapes is
 counted."""
-import csv
 import random
 import re
 import subprocess
 import sys
 
 import pandas as pd
-
-from conftest import SCRIPTS
 from chimera_exon_context import chimera_id
+from conftest import SCRIPTS
 
 GENE = "G"
 # GENCODE: G (+) exons [1000,1200) [2000,2200) [3000,3200)

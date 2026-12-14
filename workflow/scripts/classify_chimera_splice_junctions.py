@@ -173,10 +173,10 @@ from chimera_exon_context import (
     ANTISENSE_TO_GENE,
     SHAPE_COLUMNS,
     build_gene_exon_positions,
+    prefer_gene_on_strand,
     replaces_gene_exons,
     role_from_direction,
     shape,
-    prefer_gene_on_strand,
     te_exon_partners,
 )
 from gz_io import open_read, open_write
@@ -465,10 +465,10 @@ def main():
             chimera_type = "."
             antisense = "."
             if direction in ("gene_to_te", "te_to_gene") and gene_span and te_span:
-                gs, ge, gst = gene_span[0], gene_span[1], gene_strand
+                gs, ge = gene_span[0], gene_span[1]
                 ts, tee = te_span[0], te_span[1]
 
-                if direction == "te_to_gene":
+                if direction == "te_to_gene":  # noqa: SIM108 (each branch documents its rule)
                     # (both directions: te_exonized when paired, below)
                     # Donor in TE, acceptor in a gene exon: the TE is
                     # transcript-upstream of the exon it splices into,

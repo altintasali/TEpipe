@@ -151,12 +151,12 @@ def main():
                 + (f", {n_upstream:,} te_upstream_to_gene: a new first exon "
                    f"starting in a TE just upstream of its donor, typed "
                    f"te_initiated" if n_upstream else "") + "). "
-                f"Canonical rate isn't plotted here: it's 100% by "
-                f"construction under the default config "
-                f"(require_canonical: true admits only canonical "
-                f"junctions) -- if you've set require_canonical: false, "
-                f"check the canonical column in te-gene-junctions.tsv.gz "
-                f"directly instead."
+                "Canonical rate isn't plotted here: it's 100% by "
+                "construction under the default config "
+                "(require_canonical: true admits only canonical "
+                "junctions) -- if you've set require_canonical: false, "
+                "check the canonical column in te-gene-junctions.tsv.gz "
+                "directly instead."
             ),
             "helptext": (
                 "<p><strong>What this screen sees.</strong> A TE splicing "

@@ -4,6 +4,8 @@
 
 [tool.ruff]
 line-length = 100
+# environment.yaml pins python >=3.9: no 3.10+ rewrites (itertools.pairwise, zip strict=)
+target-version = "py39"
 # Generated per-tool conda envs and snakemake's own scratch are not ours.
 extend-exclude = ["workflow/envs/generated", ".snakemake", "results"]
 # `snakemake` is injected into the namespace by the script: directive; it is

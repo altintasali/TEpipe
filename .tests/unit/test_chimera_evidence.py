@@ -237,7 +237,7 @@ def test_assembly_only_pair_with_a_nearer_gene_is_left_out(tmp_path):
                    check=True, capture_output=True)
     with gzip.open(out, "rt") as fh:
         h = fh.readline().rstrip("\n").split("\t")
-        genes_kept = {dict(zip(h, l.rstrip("\n").split("\t")))["gene_id"] for l in fh}
+        genes_kept = {dict(zip(h, line.rstrip("\n").split("\t")))["gene_id"] for line in fh}
     assert genes_kept == {"NEAR", "FAR_CR"}
 
 
@@ -265,7 +265,7 @@ def test_te_bidirectional(tmp_path):
                    check=True, capture_output=True)
     with gzip.open(out, "rt") as fh:
         h = fh.readline().rstrip("\n").split("\t")
-        rows = [dict(zip(h, l.rstrip("\n").split("\t"))) for l in fh]
+        rows = [dict(zip(h, line.rstrip("\n").split("\t"))) for line in fh]
     got = {(r["gene_id"], r["te_id"], r["chimera_type"], r["chimera_status"]): r["te_bidirectional"]
            for r in rows}
     assert got == {

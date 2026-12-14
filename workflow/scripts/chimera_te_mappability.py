@@ -28,7 +28,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gz_io import open_read, open_write  # noqa: E402
+from gz_io import open_read, open_write
 
 UNIQUE, MODERATE = 0.8, 0.2
 BASES = "ACGTN"

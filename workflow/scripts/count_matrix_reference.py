@@ -92,8 +92,8 @@ import pandas as pd
 import pysam
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from chimera_exon_context import chimera_id  # noqa: E402
-from gz_io import open_read  # noqa: E402
+from chimera_exon_context import chimera_id
+from gz_io import open_read
 
 # splice-junction directions that make a model, as the side the TE is on;
 # the near-TE routes (chimera_splice_junctions_te_downstream.py) splice a few
@@ -126,7 +126,7 @@ def gtf_transcripts(path, keep=None):
             tid = a.get("transcript_id")
             if tid is None or (keep is not None and tid not in keep):
                 continue
-            t = tx.setdefault(tid, dict(gene_id=a.get("gene_id", tid), chrom=f[0], strand=f[6], exons=[]))
+            t = tx.setdefault(tid, {"gene_id": a.get("gene_id", tid), "chrom": f[0], "strand": f[6], "exons": []})
             t["exons"].append((int(f[3]) - 1, int(f[4])))
     for t in tx.values():
         t["exons"].sort()
@@ -145,8 +145,8 @@ def te_loci(path):
                 continue
             a = attrs(f[8])
             te = a["transcript_id"]
-            yield dict(chrom=f[0], start=int(f[3]) - 1, end=int(f[4]), strand=f[6], te_id=te,
-                       name=f"{te}:{a.get('gene_id', '')}:{a.get('family_id', '')}:{a.get('class_id', '')}")
+            yield {"chrom": f[0], "start": int(f[3]) - 1, "end": int(f[4]), "strand": f[6], "te_id": te,
+                       "name": f"{te}:{a.get('gene_id', '')}:{a.get('family_id', '')}:{a.get('class_id', '')}"}
 
 
 def write_gtf(fh, tid, gene_id, chrom, strand, exons, source, extra=""):

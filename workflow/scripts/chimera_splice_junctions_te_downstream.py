@@ -53,7 +53,7 @@ import sys
 from collections import defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gz_io import open_read, open_write  # noqa: E402
+from gz_io import open_read, open_write
 
 EXON_WINDOW = 50
 DIRECTION = {"downstream": "gene_to_other", "upstream": "other_to_gene"}
