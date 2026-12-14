@@ -15,7 +15,8 @@ fixture_evidence
 # is that the evidence flags stay unweighted: no tier column, read
 # depth creates no flag at all (the metric most inflated by artifacts),
 # TE expression creates a corroboration flag but never a screen-bound
-# one. The one ranking is evidence_score (reads, samples, assembly), with
+# one. The one ranking is evidence_score (reads, samples, assembly and its
+# TE/intron coverage), with
 # no tier drawn on it; the file is sorted by it and keeps every row.
 if ! python3 workflow/scripts/chimera_evidence.py --junction "$T/ev/j.tsv.gz" \
       --assembly "$T/ev/a.tsv.gz" --out "$T/ev/out.tsv.gz" > "$T/ev/log" 2>&1; then
@@ -88,12 +89,19 @@ check(s.get("found_by") == "assembly", "assembly-only pair mislabelled")
 check(s.get("telocal_active") == ".", "assembly-only pair must not claim a telocal verdict")
 check(s.get("screen_evidence") == "assembly_strand_match",
       "assembly-only pair's strand match must still be screen evidence")
-# evidence_score = log2(reads + 1) + samples / 2 + 2 with assembly
+# evidence_score = log2(reads + 1) + log2(samples + 1) / 2, plus for an
+# assembled pair 2 + log2(assembly_te_cov_vs_intron) / 2 (log2 clipped to
+# [-3, 5], 0 without a ratio)
 import math
 for (gene, te), r in d.items():
     reads = int(r["cr_reads"]) + int(r["sj_reads"])
     samples = max(int(r["cr_max_samples"]), int(r["sj_max_samples"]))
-    want = round(math.log2(reads + 1) + samples / 2 + 2 * ("assembly" in r["found_by"]), 2)
+    want = math.log2(reads + 1) + math.log2(samples + 1) / 2
+    if "assembly" in r["found_by"]:
+        ratio = r.get("assembly_te_cov_vs_intron", ".")
+        cov = 0.0 if ratio in (".", "") else min(5.0, max(-3.0, math.log2(max(float(ratio), 0.1))))
+        want += 2 + cov / 2
+    want = round(want, 2)
     check(abs(float(r["evidence_score"]) - want) < 1e-9,
           f"{gene}/{te}: evidence_score {r['evidence_score']}, expected {want}")
 check("confidence" not in h, "no confidence tier on top of evidence_score")

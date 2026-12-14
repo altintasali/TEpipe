@@ -50,14 +50,15 @@ jobs:
 
   unit:
     # Unit tests over the scripts' pure functions, plus the version-sync
-    # check. Seconds, and independent of the conda environment.
+    # check. Seconds, and independent of the conda environment (pip wheels only).
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install pytest pyyaml
+      # pandas + pysam: count_matrix_reference.py, run by test_count_matrix_models.py
+      - run: pip install pytest pyyaml pandas pysam
       - name: pytest
         run: python -m pytest .tests/unit
       - name: environment.yaml and versions.yaml agree
