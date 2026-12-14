@@ -120,6 +120,11 @@ trimming:
   trim_nextseq: 0
   # Extra command-line arguments passed verbatim to Trim Galore!. E.g. to
   # additionally clip 3' bases: --clip_r1 1 --clip_r2 1
+  # Trim Galore! itself only trims 3' adapters. Other cutadapt options go
+  # through --cutadapt_args; e.g. SMART-seq libraries, whose reads can start
+  # with the oligo-dT or template-switching primer (quote each adapter, and
+  # keep min_overlap, or every read starting with T loses its first base):
+  #   --cutadapt_args "-g 'AAGCAGTGGTATCAACGCAGAGTACT{30};min_overlap=10' -g 'AAGCAGTGGTATCAACGCAGAGTACATGGG;min_overlap=10'"
   extra: ""
 
 strandedness:

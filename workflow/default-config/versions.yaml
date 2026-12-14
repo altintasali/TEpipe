@@ -22,7 +22,7 @@ versions:
   # TrimGalore! adapter/quality trimming (nf-core/rnaseq default trimmer).
   # It depends on cutadapt internally; fastqc is added explicitly for
   # trim_galore's --fastqc_args (nf-core default) and its MultiQC reports.
-  trim_galore: "0.6.10"
+  trim_galore: "0.6.11"
   fastqc: "0.12.1"
   rseqc: "5.0.4"
   multiqc: "1.33"
