@@ -49,6 +49,7 @@ flowchart LR
         evidence_overview["evidence overview ('start here')"]
         strandedness_check["strandedness check (declared vs inferred)"]
         benchmark_summary["resource-usage summary"]
+        multiqc_sample_names["MultiQC sample-name map"]
         multiqc["MultiQC"]
     end
     subgraph chimera_screen["Chimera screen"]
@@ -72,6 +73,9 @@ flowchart LR
         stringtie_merge["StringTie merge"]
         stringtie_requantify["StringTie requantify"]
         chimera_assembly_classify["classify assembled chimeric transcripts"]
+        chimera_assembly_coverage_regions["assembly coverage regions (TE part + nearby intron)"]
+        chimera_assembly_coverage_sample["assembly read depth (per sample)"]
+        chimera_assembly_coverage["assembly TE vs intron coverage"]
         chimera_assembly_quantify["assembly quantification"]
         chimera_assembly_aggregate_counts["gene-TE-chimera-type counts (DE-ready)"]
         chimera_assembly_cross_evidence["cross-evidence catalogue"]
@@ -84,6 +88,8 @@ flowchart LR
         chimera_chimeric_reads_sample_qc_transform["sample-QC transform"]
         chimera_chimeric_reads_sample_qc["sample-QC plots"]
         chimera_splice_junctions_classify["classify SJ.out.tab junctions"]
+        chimera_splice_junctions_te_downstream["TE just past a new last exon (te_downstream)"]
+        chimera_splice_junctions_te_upstream["TE just before a new first exon (te_upstream)"]
         chimera_splice_junctions_counts["SJ-junction counts matrix"]
         chimera_splice_junctions_aggregate_counts["gene-TE-chimera-type SJ counts"]
         chimera_splice_junctions_summary_mqc["SJ-junction screen notes + TE-type composition"]
@@ -99,21 +105,32 @@ flowchart LR
     annotation_splice_features --> chimera_splice_junctions_classify
     annotation_to_bed --> chimera_assembly_aggregate_counts
     annotation_to_bed --> chimera_assembly_classify
+    annotation_to_bed --> chimera_assembly_coverage_regions
     annotation_to_bed --> chimera_candidates_explorer
     annotation_to_bed --> chimera_chimeric_reads_classify
+    annotation_to_bed --> chimera_chimeric_reads_counts
     annotation_to_bed --> chimera_evidence
     annotation_to_bed --> chimera_splice_junctions_aggregate_counts
     annotation_to_bed --> chimera_splice_junctions_classify
+    annotation_to_bed --> chimera_splice_junctions_counts
+    annotation_to_bed --> chimera_splice_junctions_te_downstream
+    annotation_to_bed --> chimera_splice_junctions_te_upstream
     annotation_to_bed --> chimera_te_mappability
     benchmark_summary --> multiqc
     cat_fastq --> fastqc_raw
     cat_fastq --> trim_galore_pe
     cat_fastq --> trim_galore_se
     chimera_assembly_classify --> chimera_assembly_aggregate_counts
+    chimera_assembly_classify --> chimera_assembly_coverage
+    chimera_assembly_classify --> chimera_assembly_coverage_regions
     chimera_assembly_classify --> chimera_assembly_cross_evidence
     chimera_assembly_classify --> chimera_assembly_quantify
     chimera_assembly_classify --> chimera_evidence
     chimera_assembly_classify --> chimera_te_mappability
+    chimera_assembly_coverage --> chimera_evidence
+    chimera_assembly_coverage_regions --> chimera_assembly_coverage
+    chimera_assembly_coverage_regions --> chimera_assembly_coverage_sample
+    chimera_assembly_coverage_sample --> chimera_assembly_coverage
     chimera_assembly_cross_evidence --> chimera_assembly_igv_bed
     chimera_assembly_cross_evidence --> chimera_assembly_summary_mqc
     chimera_assembly_qc_transform --> chimera_assembly_qc
@@ -137,12 +154,16 @@ flowchart LR
     chimera_splice_junctions_classify --> chimera_splice_junctions_counts
     chimera_splice_junctions_classify --> chimera_splice_junctions_igv_bed
     chimera_splice_junctions_classify --> chimera_splice_junctions_summary_mqc
+    chimera_splice_junctions_classify --> chimera_splice_junctions_te_downstream
+    chimera_splice_junctions_classify --> chimera_splice_junctions_te_upstream
     chimera_splice_junctions_counts --> chimera_evidence
     chimera_splice_junctions_counts --> chimera_splice_junctions_aggregate_counts
     chimera_splice_junctions_counts --> chimera_splice_junctions_qc_transform
     chimera_splice_junctions_counts --> chimera_splice_junctions_summary_mqc
     chimera_splice_junctions_counts --> chimera_te_mappability
     chimera_splice_junctions_qc_transform --> chimera_splice_junctions_qc
+    chimera_splice_junctions_te_downstream --> chimera_splice_junctions_counts
+    chimera_splice_junctions_te_upstream --> chimera_splice_junctions_counts
     chimera_te_mappability --> chimera_evidence
     chimera_telocal_annotate --> chimera_chimeric_reads_counts
     chimera_telocal_index --> chimera_telocal_annotate
@@ -164,10 +185,14 @@ flowchart LR
     gunzip_reference --> telocal
     rseqc_infer_experiment --> determine_strandedness
     rseqc_infer_experiment --> strandedness_check
+    samtools_index --> chimera_splice_junctions_te_downstream
+    samtools_index --> chimera_splice_junctions_te_upstream
     samtools_index --> rseqc_gene_body_coverage
     samtools_index --> rseqc_infer_experiment
     samtools_index --> rseqc_read_distribution
     samtools_index --> samtools_flagstat
+    samtools_sort --> chimera_splice_junctions_te_downstream
+    samtools_sort --> chimera_splice_junctions_te_upstream
     samtools_sort --> rseqc_gene_body_coverage
     samtools_sort --> rseqc_infer_experiment
     samtools_sort --> rseqc_read_distribution
@@ -180,6 +205,7 @@ flowchart LR
     star_align --> samtools_sort
     star_align --> star_filter_primary
     star_align_for_assembly --> chimera_assembly_bam_index
+    star_align_for_assembly --> chimera_assembly_coverage_sample
     star_align_for_assembly --> stringtie_assemble
     star_align_for_assembly --> stringtie_requantify
     star_align_pass1 --> star_merge_junctions

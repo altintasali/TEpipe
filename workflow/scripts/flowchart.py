@@ -94,6 +94,9 @@ LABELS = {
     "stringtie_merge": ("StringTie merge", "Chimera screen"),
     "stringtie_requantify": ("StringTie requantify", "Chimera screen"),
     "chimera_assembly_classify": ("classify assembled chimeric transcripts", "Chimera screen"),
+    "chimera_assembly_coverage_regions": ("assembly coverage regions (TE part + nearby intron)", "Chimera screen"),
+    "chimera_assembly_coverage_sample": ("assembly read depth (per sample)", "Chimera screen"),
+    "chimera_assembly_coverage": ("assembly TE vs intron coverage", "Chimera screen"),
     "chimera_assembly_quantify": ("assembly quantification", "Chimera screen"),
     "chimera_assembly_aggregate_counts": ("gene-TE-chimera-type counts (DE-ready)", "Chimera screen"),
     "chimera_assembly_cross_evidence": ("cross-evidence catalogue", "Chimera screen"),
@@ -106,6 +109,8 @@ LABELS = {
     "chimera_chimeric_reads_sample_qc_transform": ("sample-QC transform", "Chimera screen"),
     "chimera_chimeric_reads_sample_qc": ("sample-QC plots", "Chimera screen"),
     "chimera_splice_junctions_classify": ("classify SJ.out.tab junctions", "Chimera screen"),
+    "chimera_splice_junctions_te_downstream": ("TE just past a new last exon (te_downstream)", "Chimera screen"),
+    "chimera_splice_junctions_te_upstream": ("TE just before a new first exon (te_upstream)", "Chimera screen"),
     "chimera_splice_junctions_counts": ("SJ-junction counts matrix", "Chimera screen"),
     "chimera_splice_junctions_aggregate_counts": ("gene-TE-chimera-type SJ counts", "Chimera screen"),
     "chimera_splice_junctions_summary_mqc": ("SJ-junction screen notes + TE-type composition", "Chimera screen"),
@@ -117,6 +122,7 @@ LABELS = {
     "evidence_overview": ("evidence overview ('start here')", "Quantification + QC"),
     "strandedness_check": ("strandedness check (declared vs inferred)", "Quantification + QC"),
     "benchmark_summary": ("resource-usage summary", "Quantification + QC"),
+    "multiqc_sample_names": ("MultiQC sample-name map", "Quantification + QC"),
     "multiqc": ("MultiQC", "Quantification + QC"),
 }
 PHASES = ["Reference (once)", "Per sample", "Quantification + QC", "Chimera screen", "Other"]
