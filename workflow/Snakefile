@@ -82,6 +82,8 @@ wildcard_constraints:
 include: "rules/ref.smk"
 include: "rules/fastq.smk"
 include: "rules/trimming.smk"
+if FASTP_ENABLED:
+    include: "rules/fastp.smk"
 if STAR_TWO_PASS == "cohort":
     include: "rules/star_two_pass.smk"
 include: "rules/align.smk"

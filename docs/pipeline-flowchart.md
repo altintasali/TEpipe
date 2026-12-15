@@ -19,6 +19,8 @@ flowchart LR
         cat_fastq["concat lanes"]
         trim_galore_pe["Trim Galore! (paired)"]
         trim_galore_se["Trim Galore! (single-end)"]
+        fastp_pe["fastp (paired)"]
+        fastp_se["fastp (single-end)"]
         star_align["STAR align"]
         star_filter_primary["filter supplementary alignments"]
         samtools_sort["samtools sort"]
@@ -174,6 +176,12 @@ flowchart LR
     determine_strandedness --> stringtie_requantify
     determine_strandedness --> tecount
     determine_strandedness --> telocal
+    fastp_pe --> star_align
+    fastp_pe --> star_align_for_assembly
+    fastp_pe --> star_align_pass1
+    fastp_se --> star_align
+    fastp_se --> star_align_for_assembly
+    fastp_se --> star_align_pass1
     gene_name_lookup --> chimera_assembly_aggregate_counts
     gene_name_lookup --> chimera_candidates_explorer
     gene_name_lookup --> chimera_candidates_table
@@ -237,11 +245,7 @@ flowchart LR
     telocal_locind --> gunzip_reference
     telocal_qc_counts --> telocal_qc_transform
     telocal_qc_transform --> telocal_qc
-    trim_galore_pe --> star_align
-    trim_galore_pe --> star_align_for_assembly
-    trim_galore_pe --> star_align_pass1
-    trim_galore_se --> star_align
-    trim_galore_se --> star_align_for_assembly
-    trim_galore_se --> star_align_pass1
+    trim_galore_pe --> fastp_pe
+    trim_galore_se --> fastp_se
 ```
 <!-- flowchart:end -->

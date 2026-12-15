@@ -62,6 +62,18 @@ resources:
     mem_mb: 8000
     runtime: 180
 
+  # fastp (optional, after Trim Galore!) + FastQC on its output. fastp is
+  # fast; most of the runtime is FastQC and gzip.
+  fastp_pe:
+    threads: 4
+    mem_mb: 8000
+    runtime: 120
+
+  fastp_se:
+    threads: 4
+    mem_mb: 8000
+    runtime: 120
+
   # Always-on raw FastQC (per sample/read): modest CPU/memory; I/O bound.
   # FastQC -t 1 is enough; a second core is wasted.
   fastqc_raw:

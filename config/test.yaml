@@ -46,6 +46,12 @@ trimming:
   enabled: true
   trim_nextseq: 0
   extra: ""
+  # On here (off by default) so the CI test runs the optional fastp step on
+  # both paired and single-end samples. -y exercises a real filter; the
+  # synthetic reads are not low-complexity, so it keeps them.
+  fastp:
+    enabled: true
+    args: "-A -Q -G -l 20 -y"
 
 # Analysis-wide settings. Normally these come from input/config.yaml (see
 # config/config.example.yaml); they're repeated here so the test profile is

@@ -118,6 +118,11 @@ def main(smk):
         "trimming.enabled": str(trim_enabled),
         "trimming.trim_nextseq": str(config.get("trimming", {}).get("trim_nextseq", 0)),
         "trimming.extra": trim_extra,
+        "trimming.fastp.enabled": str(params.get("_fastp_enabled", False)),
+        "trimming.fastp.args": (
+            str(params.get("_fastp_args", "")) or "(none)"
+            if params.get("_fastp_enabled", False) else "(not run)"
+        ),
         "strandedness.min_fraction": str(config["strandedness"]["min_fraction"]),
         "strandedness.balanced_max": str(config.get("strandedness", {}).get("balanced_max", 0.55)),
         "tetranscripts.mode": config["tetranscripts"]["mode"],

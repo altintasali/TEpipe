@@ -162,6 +162,19 @@ def _is_paired(sample):
 # -----------------------------------------------------------------------------
 TRIM_ENABLED = bool(config.get("trimming", {}).get("enabled", True))
 
+# Optional fastp step (rules/fastp.smk) after Trim Galore! (or on the merged/
+# raw fastqs when trimming is off). Generic: the pipeline handles inputs,
+# outputs, threads and reports, and every fastp option comes from
+# trimming.fastp.args. The default args switch off fastp's own adapter,
+# quality and poly-G trimming (Trim Galore! already did those) and keep only
+# the 20 bp minimum length, so enabling it without args changes almost nothing.
+FASTP_DEFAULT_ARGS = "-A -Q -G -l 20"
+_FASTP_CFG = config.get("trimming", {}).get("fastp", {}) or {}
+FASTP_ENABLED = bool(_FASTP_CFG.get("enabled", False))
+FASTP_ARGS = _FASTP_CFG.get("args", FASTP_DEFAULT_ARGS)
+if FASTP_ARGS is None:
+    FASTP_ARGS = FASTP_DEFAULT_ARGS
+
 # Optional chimera-junction screen (rules/chimera_chimeric_reads.smk +
 # chimera_chimeric_reads_qc.smk). When enabled (the default), the STAR alignment emits
 # chimeric junctions and the chimera rules annotate them; set
@@ -431,8 +444,8 @@ def merged_fastq_path(sample, read):
     return f"results/fastq/{sample}_R{read}.fastq.gz"
 
 
-def star_fastq(sample, read):
-    """The fastq path STAR aligns for a sample's read (after merge/trim)."""
+def pre_fastp_fastq(sample, read):
+    """The fastq path after merge/trim, before the optional fastp step."""
     base = merged_fastq_path(sample, read)
     if base is None:
         return None
@@ -440,6 +453,26 @@ def star_fastq(sample, read):
         if _is_paired(sample):
             return f"results/trimming/{sample}_val_{read}.fq.gz"
         return f"results/trimming/{sample}_trimmed.fq.gz"
+    return base
+
+
+def fastp_fastq(sample, read):
+    """fastp's output path for a sample's read (rules/fastp.smk). Single-end
+    output is {sample}.fastq.gz, so its FastQC report is named after the
+    sample; paired-end is {sample}_R1/_R2, mapped to the sample by
+    multiqc_sample_names.py like the raw FastQC reports."""
+    if _is_paired(sample):
+        return f"results/fastp/{sample}_R{read}.fastq.gz"
+    return f"results/fastp/{sample}.fastq.gz"
+
+
+def star_fastq(sample, read):
+    """The fastq path STAR aligns for a sample's read (after merge/trim/fastp)."""
+    base = pre_fastp_fastq(sample, read)
+    if base is None:
+        return None
+    if FASTP_ENABLED:
+        return fastp_fastq(sample, read)
     return base
 
 

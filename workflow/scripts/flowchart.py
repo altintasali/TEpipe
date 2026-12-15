@@ -47,6 +47,8 @@ LABELS = {
     "cat_fastq": ("concat lanes", "Per sample"),
     "trim_galore_pe": ("Trim Galore! (paired)", "Per sample"),
     "trim_galore_se": ("Trim Galore! (single-end)", "Per sample"),
+    "fastp_pe": ("fastp (paired)", "Per sample"),
+    "fastp_se": ("fastp (single-end)", "Per sample"),
     "star_align": ("STAR align", "Per sample"),
     "star_filter_primary": ("filter supplementary alignments", "Per sample"),
     "samtools_sort": ("samtools sort", "Per sample"),

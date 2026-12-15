@@ -37,6 +37,7 @@ PACKAGE_NAMES = {
     "star": "star",
     "samtools": "samtools",
     "trim_galore": "trim-galore",
+    "fastp": "fastp",
     "fastqc": "fastqc",
     "rseqc": "rseqc",
     "multiqc": "multiqc",

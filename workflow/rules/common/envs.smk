@@ -53,6 +53,9 @@ STRINGTIE_ENV = _write_env("stringtie", [f"stringtie={V['stringtie']}"])
 TRIM_GALORE_ENV = _write_env(
     "trim_galore", [f"trim-galore={V['trim_galore']}", f"fastqc={V['fastqc']}"]
 )
+# fastp (optional step after trimming, rules/fastp.smk) plus FastQC for the
+# report on its output.
+FASTP_ENV = _write_env("fastp", [f"fastp={V['fastp']}", f"fastqc={V['fastqc']}"])
 # Standalone FastQC env for the always-on raw FastQC (qc.smk), independent of
 # the optional trimming step.
 FASTQC_ENV = _write_env("fastqc", [f"fastqc={V['fastqc']}"])

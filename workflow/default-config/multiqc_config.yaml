@@ -88,6 +88,12 @@ module_order:
       name: "FastQC (trimmed)"
       path_filters:
         - "**/trimming/**"
+  # Only present when trimming.fastp is enabled.
+  - fastp
+  - fastqc:
+      name: "FastQC (after fastp)"
+      path_filters:
+        - "**/fastp/**"
   - star
   - samtools
   - rseqc

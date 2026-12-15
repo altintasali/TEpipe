@@ -16,6 +16,7 @@ properties:
       star: {type: string}
       samtools: {type: string}
       trim_galore: {type: string}
+      fastp: {type: string}
       fastqc: {type: string}
       rseqc: {type: string}
       multiqc: {type: string}
@@ -141,6 +142,23 @@ properties:
       extra:
         type: string
         description: Extra command-line arguments passed verbatim to Trim Galore!.
+      fastp:
+        type: object
+        additionalProperties: false
+        description: >-
+          Optional fastp step after Trim Galore! (or on the merged/raw fastqs
+          when trimming is off). STAR then reads fastp's output.
+        properties:
+          enabled:
+            type: boolean
+            default: false
+          args:
+            type: string
+            default: "-A -Q -G -l 20"
+            description: >-
+              fastp options, passed verbatim. The pipeline adds only the
+              input/output files, --thread, -R (sample name) and the -j/-h
+              report paths.
     required: [enabled]
   strandedness:
     type: object
@@ -764,7 +782,9 @@ properties:
           run.
       keep_trimmed_fastq:
         type: boolean
-        description: Keep the TrimGalore!-trimmed fastqs (results/trimming/).
+        description: >-
+          Keep the trimmed fastqs (results/trimming/, and results/fastp/
+          when trimming.fastp is enabled).
       keep_star_index:
         type: boolean
         description: >-

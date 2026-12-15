@@ -33,17 +33,37 @@ def all_telocal_outputs():
 
 def all_trim_outputs():
     """One trimmed fastq path per sample (only when trimming is enabled),
-    used by the `trimming_only` convenience target (Snakefile)."""
-    if not TRIM_ENABLED:
+    plus fastp's output when trimming.fastp is enabled, used by the
+    `trimming_only` convenience target (Snakefile)."""
+    files = []
+    if TRIM_ENABLED:
+        files += [
+            (
+                f"results/trimming/{s}_val_1.fq.gz"
+                if _is_paired(s)
+                else f"results/trimming/{s}_trimmed.fq.gz"
+            )
+            for s in SAMPLES
+        ]
+    if FASTP_ENABLED:
+        files += [fastp_fastq(s, 1) for s in SAMPLES]
+    return files
+
+
+def all_fastp_reports():
+    """fastp JSON reports and FastQC .zips of fastp's output (only when
+    trimming.fastp is enabled), for the multiqc rule -- reports rather than
+    the fastqs, which may be temp()-deleted after alignment."""
+    if not FASTP_ENABLED:
         return []
-    return [
-        (
-            f"results/trimming/{s}_val_1.fq.gz"
-            if _is_paired(s)
-            else f"results/trimming/{s}_trimmed.fq.gz"
-        )
-        for s in SAMPLES
-    ]
+    files = []
+    for s in SAMPLES:
+        files.append(f"results/fastp/{s}.fastp.json")
+        if _is_paired(s):
+            files += [f"results/fastp/{s}_R{r}_fastqc.zip" for r in (1, 2)]
+        else:
+            files.append(f"results/fastp/{s}_fastqc.zip")
+    return files
 
 
 def all_fastqc_reports():
@@ -137,6 +157,11 @@ def all_benchmark_files():
             files.append(
                 f"results/pipeline_info/benchmarks/"
                 f"{'trim_galore_pe' if _is_paired(s) else 'trim_galore_se'}/{s}.txt"
+            )
+        if FASTP_ENABLED:
+            files.append(
+                f"results/pipeline_info/benchmarks/"
+                f"{'fastp_pe' if _is_paired(s) else 'fastp_se'}/{s}.txt"
             )
     for s in STRAND_CHECK_SAMPLES:
         files += [

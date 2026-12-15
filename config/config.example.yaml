@@ -126,6 +126,35 @@ trimming:
   # keep min_overlap, or every read starting with T loses its first base):
   #   --cutadapt_args "-g 'AAGCAGTGGTATCAACGCAGAGTACT{30};min_overlap=10' -g 'AAGCAGTGGTATCAACGCAGAGTACATGGG;min_overlap=10'"
   extra: ""
+  # Optional fastp step after Trim Galore! (or on the merged/raw fastqs when
+  # trimming is off); STAR then reads fastp's output, and MultiQC adds
+  # fastp's report and a FastQC section on its output. `args` is passed to
+  # fastp verbatim -- the pipeline adds only the files, --thread, -R (sample
+  # name) and the report paths. The default args switch off fastp's own
+  # adapter (-A), quality (-Q) and poly-G (-G) trimming, since Trim Galore!
+  # already did those, and keep the 20 bp minimum length (-l 20).
+  #
+  # SMART-seq / Smart-seq2 (with the --cutadapt_args above). cutadapt removes
+  # one adapter per read, so reads that carried both a 5' SMART primer and
+  # 3' Nextera keep the Nextera; some reads end in the reverse-complemented
+  # SMART primer; and leftovers of the oligo-dT primer / poly-A tail
+  # (reads that are almost all T or A) map to the A-rich ends of L1/B1/B2
+  # copies, where on ZFP58 data they made up 0.7-3% of all TElocal TE counts.
+  # This removes all three:
+  #   fastp:
+  #     enabled: true
+  #     args: >-
+  #       --adapter_sequence CTGTCTCTTATA
+  #       --adapter_fasta workflow/resources/adapters/smartseq2_3prime.fa
+  #       -y -Y 30 -Q -G -l 20
+  # --adapter_sequence is the Nextera adapter Trim Galore! auto-detects
+  # (use Trim Galore!'s, see its trimming report, for other libraries); on
+  # single-end data --adapter_fasta has no effect without it. -y -Y 30 is
+  # fastp's low-complexity filter. For paired-end data add
+  # --adapter_sequence_r2 CTGTCTCTTATA.
+  fastp:
+    enabled: false
+    args: "-A -Q -G -l 20"
 
 strandedness:
   # Whether/which samples get RSeQC auto-detection is controlled per-sample

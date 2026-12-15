@@ -33,6 +33,7 @@ rule software_versions:
         versions = {
             "Trimming & QC": {
                 "Trim Galore!": V["trim_galore"],
+                "fastp": V["fastp"],
                 "FastQC": V["fastqc"],
                 "MultiQC": V["multiqc"],
             },
