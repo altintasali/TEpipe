@@ -51,7 +51,7 @@ if STAR_BUILD_INDEX:
             directory(STAR_INDEX_DIR),
         params:
             sjdb_overhang=SJDB_OVERHANG,
-            extra=config["star"].get("index_extra", ""),
+            extra=lambda wildcards: config["star"].get("index_extra", ""),  # a function: braces in the string are not wildcards
         threads: get_resources("star_index")["threads"]
         resources:
             mem_mb=get_resources("star_index")["mem_mb"],

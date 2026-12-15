@@ -65,7 +65,7 @@ rule telocal:
         # a plain value, so a changed sample-sheet strandedness reruns the job
         declared_strandedness=declared_strandedness,
         stranded=get_strandedness_param,
-        extra=config["telocal"]["extra"],
+        extra=lambda wildcards: config["telocal"]["extra"],  # a function: braces in the string are not wildcards
     threads: get_resources("telocal")["threads"]
     resources:
         mem_mb=get_resources("telocal")["mem_mb"],

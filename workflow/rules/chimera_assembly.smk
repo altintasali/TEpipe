@@ -132,7 +132,7 @@ rule star_align_for_assembly:
         prefix=lambda wc: f"results/chimera/assembly/per_sample/star/{wc.sample}_",
         tmpdir=lambda wc: os.path.join(STAR_TMPDIR, f"star_assembly_{wc.sample}"),
         two_pass=_assembly_two_pass_args,
-        extra=config["star"]["extra"],
+        extra=lambda wildcards: config["star"]["extra"],  # a function: braces in the string are not wildcards
     threads: get_resources("star_align_for_assembly")["threads"]
     resources:
         mem_mb=get_resources("star_align_for_assembly")["mem_mb"],

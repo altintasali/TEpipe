@@ -141,7 +141,7 @@ rule count_matrix_star_index:
         _maybe_temp(directory(COUNT_MATRIX_INDEX), KEEP_COUNT_MATRIX_INDEX),
     params:
         sjdb_overhang=SJDB_OVERHANG,
-        extra=config["star"].get("index_extra", ""),
+        extra=lambda wildcards: config["star"].get("index_extra", ""),  # a function: braces in the string are not wildcards
         sj=lambda wc, input: (
             f"--sjdbFileChrStartEnd {input.merged_sj}" if "merged_sj" in input.keys() else ""
         ),
@@ -195,7 +195,7 @@ rule count_matrix_star_align:
         tmpdir=lambda wc: os.path.join(STAR_TMPDIR, f"star_count_matrix_{wc.sample}"),
         # cohort: the pooled junctions are already in the index
         two_pass="--twopassMode Basic" if STAR_TWO_PASS == "per_sample" else "",
-        extra=config["star"]["extra"],
+        extra=lambda wildcards: config["star"]["extra"],  # a function: braces in the string are not wildcards
     threads: get_resources("count_matrix_star_align")["threads"]
     resources:
         mem_mb=get_resources("count_matrix_star_align")["mem_mb"],

@@ -104,7 +104,7 @@ rule trim_galore_pe:
         paired=_trim_paired_flag,
         reads=_trim_reads_param,
         nextseq=_nextseq_param,
-        extra=config["trimming"].get("extra", ""),
+        extra=lambda wildcards: config["trimming"].get("extra", ""),  # a function: braces in the string are not wildcards
         outdir=_trim_outdir,
     threads: get_resources("trim_galore_pe")["threads"]
     resources:
@@ -131,7 +131,7 @@ rule trim_galore_se:
         paired=_trim_paired_flag,
         reads=_trim_reads_param,
         nextseq=_nextseq_param,
-        extra=config["trimming"].get("extra", ""),
+        extra=lambda wildcards: config["trimming"].get("extra", ""),  # a function: braces in the string are not wildcards
         outdir=_trim_outdir,
     threads: get_resources("trim_galore_se")["threads"]
     resources:

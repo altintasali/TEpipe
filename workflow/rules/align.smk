@@ -87,7 +87,7 @@ rule star_align:
             if STAR_TWO_PASS == "cohort"
             else ""
         ),
-        extra=config["star"]["extra"],
+        extra=lambda wildcards: config["star"]["extra"],  # a function: braces in the string are not wildcards
     threads: get_resources("star_align")["threads"]
     resources:
         mem_mb=get_resources("star_align")["mem_mb"],

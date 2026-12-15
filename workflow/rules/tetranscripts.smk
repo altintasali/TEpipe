@@ -14,7 +14,7 @@ rule tecount:
         declared_strandedness=declared_strandedness,
         stranded=get_strandedness_param,
         mode=config["tetranscripts"]["mode"],
-        extra=config["tetranscripts"]["extra"],
+        extra=lambda wildcards: config["tetranscripts"]["extra"],  # a function: braces in the string are not wildcards
         outdir="results/tecount",
     threads: get_resources("tecount")["threads"]
     resources:
