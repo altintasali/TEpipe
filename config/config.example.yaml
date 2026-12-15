@@ -139,7 +139,7 @@ trimming:
   # 3' Nextera keep the Nextera; some reads end in the reverse-complemented
   # SMART primer; and leftovers of the oligo-dT primer / poly-A tail
   # (reads that are almost all T or A) map to the A-rich ends of L1/B1/B2
-  # copies, where on ZFP58 data they made up 0.7-3% of all TElocal TE counts.
+  # copies and are counted as TE expression.
   # This removes all three:
   #   fastp:
   #     enabled: true
