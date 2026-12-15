@@ -258,7 +258,27 @@ TECOUNT_QC_ENABLED = bool(TECOUNT_QC["enabled"])
 # in the built-in telocal.yaml defaults.  When locind is empty, the
 # telocal_locind rule auto-builds from the TE GTF.
 # Combined gene + chimera + TE-locus count matrix (rules/count_matrix.smk).
-COUNT_MATRIX_ENABLED = bool(config.get("count_matrix", {}).get("enabled", False))
+# On by default. Its chimera models come from results/chimera/candidates.tsv.gz,
+# which the chimeric-reads screen builds, so it is switched off (with a
+# warning, not an error) when that screen is off.
+COUNT_MATRIX_ENABLED = bool(config.get("count_matrix", {}).get("enabled", True))
+if COUNT_MATRIX_ENABLED and not CHIMERA_CHIMERIC_READS_ENABLED:
+    logger.warning(
+        "count_matrix: skipped, because chimera.chimeric_reads.enabled is false "
+        "(the chimera models come from results/chimera/candidates.tsv.gz, which "
+        "that screen builds). Set count_matrix.enabled: false to silence this."
+    )
+    COUNT_MATRIX_ENABLED = False
+# With an external STAR index (star.build_index: false) its own index needs
+# ref.fasta as well; without one it is skipped the same way.
+if COUNT_MATRIX_ENABLED and FASTA is None and not (config["ref"].get("fasta") or "").strip():
+    logger.warning(
+        "count_matrix: skipped, because star.build_index is false and ref.fasta "
+        "is not set (its own STAR index needs the uncompressed genome FASTA the "
+        "external index was built from). Set ref.fasta, or count_matrix.enabled: "
+        "false to silence this."
+    )
+    COUNT_MATRIX_ENABLED = False
 
 TELOCAL_ENABLED = bool(config.get("telocal", {}).get("enabled", False))
 _telocal_locind_cfg = config.get("telocal", {}).get("locind", "")

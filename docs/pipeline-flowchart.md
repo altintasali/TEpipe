@@ -100,6 +100,12 @@ flowchart LR
         chimera_splice_junctions_igv_bed["SJ-junction IGV BED track"]
     end
     subgraph other["Other"]
+        count_matrix_aggregate["count_matrix_aggregate"]
+        count_matrix_novel_reads["count_matrix_novel_reads"]
+        count_matrix_reference["count_matrix_reference"]
+        count_matrix_salmon["count_matrix_salmon"]
+        count_matrix_star_align["count_matrix_star_align"]
+        count_matrix_star_index["count_matrix_star_index"]
         tecount_qc_counts["tecount_qc_counts"]
         telocal_qc_counts["telocal_qc_counts"]
     end
@@ -129,6 +135,7 @@ flowchart LR
     chimera_assembly_classify --> chimera_assembly_quantify
     chimera_assembly_classify --> chimera_evidence
     chimera_assembly_classify --> chimera_te_mappability
+    chimera_assembly_classify --> count_matrix_reference
     chimera_assembly_coverage --> chimera_evidence
     chimera_assembly_coverage_regions --> chimera_assembly_coverage
     chimera_assembly_coverage_regions --> chimera_assembly_coverage_sample
@@ -139,6 +146,7 @@ flowchart LR
     chimera_assembly_quantify --> chimera_assembly_aggregate_counts
     chimera_assembly_quantify --> chimera_assembly_qc_transform
     chimera_assembly_quantify --> chimera_candidates_explorer
+    chimera_assembly_quantify --> count_matrix_reference
     chimera_chimeric_reads_classify --> chimera_chimeric_reads_igv_bed
     chimera_chimeric_reads_classify --> chimera_chimeric_reads_qc
     chimera_chimeric_reads_classify --> chimera_telocal_annotate
@@ -147,12 +155,15 @@ flowchart LR
     chimera_chimeric_reads_counts --> chimera_chimeric_reads_sample_qc_transform
     chimera_chimeric_reads_counts --> chimera_evidence
     chimera_chimeric_reads_counts --> chimera_te_mappability
+    chimera_chimeric_reads_counts --> count_matrix_reference
     chimera_chimeric_reads_qc --> chimera_chimeric_reads_qc_barplot
     chimera_chimeric_reads_qc --> chimera_chimeric_reads_te_type
     chimera_chimeric_reads_sample_qc_transform --> chimera_chimeric_reads_sample_qc
     chimera_evidence --> chimera_candidates_explorer
     chimera_evidence --> chimera_candidates_table
     chimera_evidence --> chimera_evidence_guide
+    chimera_evidence --> count_matrix_aggregate
+    chimera_evidence --> count_matrix_reference
     chimera_splice_junctions_classify --> chimera_splice_junctions_counts
     chimera_splice_junctions_classify --> chimera_splice_junctions_igv_bed
     chimera_splice_junctions_classify --> chimera_splice_junctions_summary_mqc
@@ -163,22 +174,35 @@ flowchart LR
     chimera_splice_junctions_counts --> chimera_splice_junctions_qc_transform
     chimera_splice_junctions_counts --> chimera_splice_junctions_summary_mqc
     chimera_splice_junctions_counts --> chimera_te_mappability
+    chimera_splice_junctions_counts --> count_matrix_reference
     chimera_splice_junctions_qc_transform --> chimera_splice_junctions_qc
     chimera_splice_junctions_te_downstream --> chimera_splice_junctions_counts
     chimera_splice_junctions_te_upstream --> chimera_splice_junctions_counts
     chimera_te_mappability --> chimera_evidence
     chimera_telocal_annotate --> chimera_chimeric_reads_counts
     chimera_telocal_index --> chimera_telocal_annotate
+    count_matrix_aggregate --> chimera_candidates_explorer
+    count_matrix_novel_reads --> count_matrix_aggregate
+    count_matrix_reference --> count_matrix_aggregate
+    count_matrix_reference --> count_matrix_novel_reads
+    count_matrix_reference --> count_matrix_salmon
+    count_matrix_reference --> count_matrix_star_index
+    count_matrix_salmon --> count_matrix_aggregate
+    count_matrix_star_align --> count_matrix_salmon
+    count_matrix_star_index --> count_matrix_star_align
     determine_strandedness --> chimera_chimeric_reads_classify
     determine_strandedness --> chimera_splice_junctions_classify
+    determine_strandedness --> count_matrix_novel_reads
     determine_strandedness --> strandedness_check
     determine_strandedness --> stringtie_assemble
     determine_strandedness --> stringtie_requantify
     determine_strandedness --> tecount
     determine_strandedness --> telocal
+    fastp_pe --> count_matrix_star_align
     fastp_pe --> star_align
     fastp_pe --> star_align_for_assembly
     fastp_pe --> star_align_pass1
+    fastp_se --> count_matrix_star_align
     fastp_se --> star_align
     fastp_se --> star_align_for_assembly
     fastp_se --> star_align_pass1
@@ -186,6 +210,7 @@ flowchart LR
     gene_name_lookup --> chimera_candidates_explorer
     gene_name_lookup --> chimera_candidates_table
     gene_name_lookup --> chimera_splice_junctions_aggregate_counts
+    gene_name_lookup --> count_matrix_aggregate
     genepred_to_bed12 --> rseqc_gene_body_coverage
     genepred_to_bed12 --> rseqc_infer_experiment
     genepred_to_bed12 --> rseqc_read_distribution
@@ -195,12 +220,14 @@ flowchart LR
     rseqc_infer_experiment --> strandedness_check
     samtools_index --> chimera_splice_junctions_te_downstream
     samtools_index --> chimera_splice_junctions_te_upstream
+    samtools_index --> count_matrix_novel_reads
     samtools_index --> rseqc_gene_body_coverage
     samtools_index --> rseqc_infer_experiment
     samtools_index --> rseqc_read_distribution
     samtools_index --> samtools_flagstat
     samtools_sort --> chimera_splice_junctions_te_downstream
     samtools_sort --> chimera_splice_junctions_te_upstream
+    samtools_sort --> count_matrix_novel_reads
     samtools_sort --> rseqc_gene_body_coverage
     samtools_sort --> rseqc_infer_experiment
     samtools_sort --> rseqc_read_distribution
@@ -223,11 +250,13 @@ flowchart LR
     star_index --> star_align
     star_index --> star_align_for_assembly
     star_index --> star_align_pass1
+    star_merge_junctions --> count_matrix_star_index
     star_merge_junctions --> star_align
     star_merge_junctions --> star_align_for_assembly
     stringtie_assemble --> stringtie_merge
     stringtie_merge --> chimera_assembly_classify
     stringtie_merge --> chimera_assembly_quantify
+    stringtie_merge --> count_matrix_reference
     stringtie_merge --> stringtie_requantify
     stringtie_requantify --> chimera_assembly_quantify
     tecount --> tecount_counts

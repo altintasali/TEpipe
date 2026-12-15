@@ -5,13 +5,13 @@
 # One count matrix for genes, new gene-TE chimeras and TE loci, every read
 # counted once (rules/count_matrix.smk): TEpipe's STAR alignments projected
 # onto GENCODE transcripts + a model per chimera call + every TE locus, then
-# one salmon EM per sample over all of them. Off by default: it adds a STAR
+# one salmon EM per sample over all of them. On by default. It adds a STAR
 # index build (~30 GB on disk for mouse, deleted afterwards unless
-# keep_index), one more STAR pass per sample and salmon. Needs
-# chimera.chimeric_reads.enabled.
+# keep_index), one more STAR pass per sample and salmon. Skipped, with a
+# warning, when chimera.chimeric_reads is off.
 # =============================================================================
 count_matrix:
-  enabled: false
+  enabled: true
   # Model only the new calls (novel, extended, antisense te_initiated) whose
   # junctions (chimeric reads or splice junctions) were seen in at least this
   # many samples, or with an assembled transcript expressed (>=

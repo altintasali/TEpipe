@@ -19,9 +19,11 @@ guard_init
 # chimera_candidates_matrix_totals.py's pre-summed output, when the
 # corresponding screen ran.
 #
-# Same order as guard 50's table: it opens sorted by Score (evidence_score),
-# computed from the columns for a table written before that column existed
-# (this fixture), and no confidence tier is added.
+# One line per gene-TE pair, opening sorted by Pair score (the best
+# evidence_score of the pair's shapes, computed from the columns for a table
+# written before that column existed: this fixture), and no confidence tier
+# is added. With the count matrix (second run below), each shape's matrix row
+# or reason, and the TE-initiated transcripts with no gene as lines.
 mkdir -p "$T/exp"
 cols="gene_id\tte_id\tte_subfamily\tte_family\tte_class\tfound_by\tn_screens\tscreen_evidence\tn_screen_evidence\tcorroboration\tn_corroboration\tcr_events\tcr_reads\tcr_max_samples\tcr_canonical\tcr_chimera_types\ttelocal_active\ttelocal_count\ttelocal_locus\tassembly_transcripts\tassembly_chimera_types\tassembly_strand_match\tassembly_transcript_ids\tsj_events\tsj_reads\tsj_max_samples\tsj_canonical\tsj_chimera_types"
 {
@@ -227,11 +229,11 @@ check(not leaked,
       f"explorer opens sorted on a HIDDEN column index {leaked} -- "
       f"order={order_cols}, hidden={sorted(hidden_cols)}")
 check(len(order_cols) == 3,
-      f"expected exactly 3 sort keys (Score, Gene, TE insertion); got {order_cols}")
+      f"expected exactly 3 sort keys (Pair score, Gene, TE insertion); got {order_cols}")
 m_c = re.search(r'"container":"(.*?)"(?=,")', h, re.DOTALL)
 heads = re.findall(r'<th[^>]*>([^<]+)<\\/th>', m_c.group(1)) if m_c else []
-check(bool(heads) and heads[order_cols[0]] == "Score",
-      f"explorer must open sorted on Score first; got column {order_cols[0]} of {heads}")
+check(bool(heads) and heads[order_cols[0]] == "Pair score",
+      f"explorer must open sorted on Pair score first; got column {order_cols[0]} of {heads}")
 sys.exit(0 if ok else 1)
 PY3
   then
@@ -309,6 +311,35 @@ PY
   if grep -oE '"[^"]*[Cc]onfidence[^"]*"|"[Rr]ank"' "$T/exp/out.html"; then
     echo "ERROR: a Confidence/Rank column header was found -- Score is the only ranking"
     FAIL=1
+  fi
+fi
+
+# --- with the count matrix: candidate_shapes.tsv.gz (count_matrix_aggregate.py
+# --out-shapes). The fixture has no chimera_type/status/replaces columns, so
+# its shape keys are "."; row 1 is in the matrix, row 2 annotated, plus a
+# TE-initiated transcript with no gene.
+if [ "$FAIL" = 0 ]; then
+  {
+    printf 'gene_id\tte_id\tchimera_type\tchimera_status\treplaces_gene_exons\tfeature\treason\tmean_count\tmean_novel_reads\tshares_model_with\tantisense_overlap_frac\tmodel_locus\tte_subfamily\tte_family\tte_class\n'
+    printf 'ENSMUSG00000057666\tL1PA2_dup1\t.\t.\t.\tCHIM:x\tmodelled\t512.5\t40.2\t.\t.\tchr1:1001-2400\t\t\t\n'
+    printf 'ENSMUSG99999999999\tAluY_dup9\t.\t.\t.\t.\tannotated\t.\t.\t.\t.\t.\t\t\t\n'
+    printf '.\tL1PA2_dup1\tte_initiated\tnovel\t.\tTETX:L1PA2_dup1\tmodelled\t9.5\t3.0\t.\t.\tchr1:2101-9000\tL1PA2\tL1\tLINE\n'
+  } | gzip -c > "$T/exp/shapes.tsv.gz"
+  if ! Rscript workflow/scripts/chimera_candidates_explorer.R \
+        "$T/exp/candidates.tsv.gz" "$T/exp/gene_id_to_name.tsv.gz" \
+        "$T/exp/genes.bed" "$T/exp/te.bed" \
+        "$T/exp/telocal_totals.tsv" "$T/exp/assembly_totals.tsv" \
+        "$T/exp/out_cm.html" "$T/exp/shapes.tsv.gz" 2 \
+        > "$T/exp/log_cm" 2>&1; then
+    echo "ERROR: chimera_candidates_explorer.R failed with the count matrix"; cat "$T/exp/log_cm"; FAIL=1
+  else
+    grep -q "3 pairs, 3 shapes" "$T/exp/log_cm" \
+      || { echo "ERROR: expected 3 lines (2 pairs + 1 TE transcript):"; cat "$T/exp/log_cm"; FAIL=1; }
+    for want in '"in matrix"' '"annotated"' '"(no gene)"' 'chr1:1001-2400' 'chr1:2101-9000' \
+                'window.TEPIPE' '"Count matrix"' '"Mean count"' '"New-part reads"' '"Shape locus"' \
+                'One line per shape' 'More details' 'Export: lines shown'; do
+      grep -qF "$want" "$T/exp/out_cm.html" || { echo "ERROR: $want missing from the count-matrix explorer"; FAIL=1; }
+    done
   fi
 fi
 

@@ -25,8 +25,8 @@ flowchart LR
     rdev --> cand["Gene-TE candidates<br/>(evidence + one score)"]
     asm --> cand
     sjdev --> cand
-    cand -.-> cm["Count matrix (optional)<br/>genes + chimeras + TE copies<br/>(STAR + salmon)"]
-    trim -.-> cm
+    cand --> cm["Count matrix<br/>genes + chimeras + TE copies<br/>(STAR + salmon)"]
+    trim --> cm
     quant --> report["MultiQC report"]
     cand --> report
 ```
@@ -86,9 +86,8 @@ snakemake --cores 16
   `candidates_explorer.html` is the same table, searchable in the browser.
 - **Chimera counts:** `gene_te_chimera_counts_matrix.tsv.gz` in
   `results/chimera/assembly/` and `results/chimera/splice_junctions/`.
-- **One matrix for genes, chimeras and TE copies** (optional,
-  `count_matrix.enabled`): `results/count_matrix/`, with each read counted
-  once. Row types, and which counts to test for a chimera change:
+- **One matrix for genes, chimeras and TE copies:** `results/count_matrix/`,
+  with each read counted once. Row types, and which counts to test for a chimera change:
   [docs/count-matrix.md](docs/count-matrix.md).
 - **QC report:** `results/qc/multiqc_report.html` with alignment,
   strandedness, sample PCA/clustering, chimera summaries and tool versions.
@@ -177,10 +176,11 @@ under all three screens: `chimera.chimeric_reads`, `chimera.assembly` and
 genomes such as human and mouse. On poorly annotated TEs, or to save time, set
 `chimera.assembly.enabled: false` and keep the other two screens.
 
-**Genes, chimeras and TE copies in one count matrix.** Set
-`count_matrix.enabled: true`. It costs a second STAR index (about 30 GB on
-disk for mouse, deleted afterwards) and one more STAR pass per sample; see
-[docs/count-matrix.md](docs/count-matrix.md).
+**Skipping the count matrix.** The combined count matrix
+(`results/count_matrix/`) is on by default. It costs a second STAR index
+(about 30 GB on disk for mouse, deleted afterwards) and one more STAR pass per
+sample, about a tenth of the run's compute. Set `count_matrix.enabled: false`
+to skip it; see [docs/count-matrix.md](docs/count-matrix.md).
 
 ## Documentation
 

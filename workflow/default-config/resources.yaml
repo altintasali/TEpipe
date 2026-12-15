@@ -221,7 +221,7 @@ resources:
     runtime: 240
 
   # ---------------------------------------------------------------------------
-  # count_matrix.smk (off by default, config count_matrix.enabled). Measured
+  # count_matrix.smk (on by default, config count_matrix.enabled). Measured
   # on GRCm38 (GENCODE vM23 + 3.7M TE loci + 2-6k chimera models): the index
   # is ~28 GB on disk; STAR genomeGenerate stays under its default
   # --limitGenomeGenerateRAM (31 GB); mapping loads the whole index, like
@@ -656,9 +656,12 @@ resources:
     # whether a plain `resources:` lambda can use it directly, and this
     # wasn't verified against the actual HPC's pinned Snakemake version
     # (only >=8.0 is required here), so it was not risked on a blocked run.
+    # One line per pair with the folded shapes as a second payload (and the
+    # count-matrix columns) took peak RSS from 5.0 to 7.4 GB on ZFP58
+    # (15 samples, 59k shapes), so 300 -> 450.
     threads: 1
     mem_mb: 4000
-    mem_per_sample: 300
+    mem_per_sample: 450
     runtime: 60
 
   chimera_assembly_qc_transform:

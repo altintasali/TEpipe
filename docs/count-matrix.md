@@ -1,6 +1,6 @@
 # The count matrix: genes, chimeras and TE copies
 
-Set `count_matrix.enabled: true` (off by default). TEpipe builds a transcript
+On by default (`count_matrix.enabled: false` skips it). TEpipe builds a transcript
 model for each new chimera call (`novel`, `extended`, antisense
 `te_initiated`) seen in at least `count_matrix.min_samples` samples (2 by
 default): junction reads in that many samples, or an assembled transcript
@@ -9,6 +9,13 @@ GENCODE + the models + every TE copy, and salmon assigns each read to one of
 them. This costs a second STAR index (about 30 GB on disk for mouse, deleted
 afterwards) and one more STAR pass per sample.
 
+With fewer samples than `count_matrix.min_samples`, no chimera call qualifies,
+and the matrix holds genes and TE copies only (the run log says so). It is
+skipped, with a warning, when `chimera.chimeric_reads.enabled` is false: the
+models come from the candidates table that screen builds; and with an
+external STAR index (`star.build_index: false`) when `ref.fasta` is not set,
+since its own index needs the genome FASTA.
+
 Output, in `results/count_matrix/`:
 
 | File | Contents |
@@ -16,6 +23,8 @@ Output, in `results/count_matrix/`:
 | `counts_matrix.tsv.gz` | one row per gene, chimera shape, TE-initiated transcript and TE copy; one column per sample |
 | `features.tsv.gz` | what each row is (below) |
 | `chimera_novel_reads_matrix.tsv.gz` | for the chimera and TETX rows, only the fragments touching the new part |
+| `candidate_shapes.tsv.gz` | every shape in `results/chimera/candidates.tsv.gz` (and every TETX row): its matrix row, or why it has none (`annotated`, `antisense_not_te_initiated`, `no_assembled_transcript`, `below_min_samples`, `no_model`), its mean count and new-part reads, the rows it shares a model with, and the model's locus. The candidates explorer reads it |
+| `reference/chimera_models.bed` | the transcript models as BED12 (name `<row>\|<model_id>`), for IGV |
 
 ## Rows
 

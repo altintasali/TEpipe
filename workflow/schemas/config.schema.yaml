@@ -622,8 +622,8 @@ properties:
       One count matrix for genes, new gene-TE chimeras and TE loci, every
       read counted once (rules/count_matrix.smk): TEpipe's STAR alignments
       projected onto GENCODE transcripts + a model per chimera call + every
-      TE locus, then one salmon EM per sample. Off by default; needs
-      chimera.chimeric_reads.enabled.
+      TE locus, then one salmon EM per sample. On by default; skipped, with
+      a warning, when chimera.chimeric_reads is off.
     properties:
       enabled:
         type: boolean

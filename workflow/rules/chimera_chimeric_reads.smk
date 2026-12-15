@@ -562,7 +562,9 @@ def _candidates_explorer_shell():
         "telocal_totals={resources.tmpdir}/candidates_telocal_totals.tsv",
         "assembly_totals={resources.tmpdir}/candidates_assembly_totals.tsv",
         _evidence_column("gene_id") + " | sort -u > \"$genes_ids\"",
-        _evidence_column("te_id") + " | sort -u > \"$te_ids\"",
+        "{{ " + _evidence_column("te_id")
+        + (" && gzip -dc {input.shapes} | awk -F'\\t' 'NR>1 && $1==\".\" {{print $2}}'" if COUNT_MATRIX_ENABLED else "")
+        + "; }} | sort -u > \"$te_ids\"",
         "awk -F'\\t' 'NR==FNR{{ids[$1]=1; next}} ($4 in ids)' "
         "\"$genes_ids\" {input.genes_bed} > \"$genes_filtered\"",
         "awk -F'\\t' 'NR==FNR{{ids[$1]=1; next}} ($4 in ids)' "
@@ -601,7 +603,9 @@ def _candidates_explorer_shell():
         "Rscript {input.script} "
         "{input.evidence} {input.gene_names} \"$genes_filtered\" \"$te_filtered\" "
         "\"$telocal_totals\" \"$assembly_totals\" "
-        "{output} > {log} 2>&1"
+        "{output} "
+        + ("{input.shapes} " + str(int(config["count_matrix"]["min_samples"])) if COUNT_MATRIX_ENABLED else "- 0")
+        + " > {log} 2>&1"
     )
     return " && ".join(lines)
 
@@ -646,6 +650,10 @@ rule chimera_candidates_explorer:
         # local modules the script imports -- editing them must re-run this
         gz_io=f"{SCRIPTS_DIR}/gz_io.py",
         totals_script=f"{SCRIPTS_DIR}/chimera_candidates_matrix_totals.py",
+        # the fonts the page embeds
+        fonts=expand("workflow/resources/fonts/{f}.woff2", f=[
+            "ibm-plex-sans-latin-400-normal", "ibm-plex-sans-latin-600-normal",
+            "ibm-plex-mono-latin-400-normal"]),
         evidence="results/chimera/candidates.tsv.gz",
         gene_names="results/reference/gene_id_to_name.tsv.gz",
         genes_bed="results/reference/genes.bed",
@@ -654,6 +662,9 @@ rule chimera_candidates_explorer:
            if TELOCAL_ENABLED else {}),
         **({"assembly_matrix": "results/chimera/assembly/counts_matrix.tsv.gz"}
            if CHIMERA_ASSEMBLY_ENABLED else {}),
+        # one line per gene-TE pair, led by its count-matrix shape
+        **({"shapes": "results/count_matrix/candidate_shapes.tsv.gz"}
+           if COUNT_MATRIX_ENABLED else {}),
     output:
         "results/chimera/candidates_explorer.html",
     threads: get_resources("chimera_candidates_explorer")["threads"]

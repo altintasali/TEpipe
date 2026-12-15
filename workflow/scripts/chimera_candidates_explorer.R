@@ -20,11 +20,14 @@
 # extension) and the tooltip/font tweaks below are all bundled the same way
 # -- no CDN, nothing fetched at view time.
 #
-# Same order as the MultiQC table (chimera_candidates_table_mqc.py) and
-# candidates.tsv.gz: it opens sorted by Score (evidence_score, see
-# chimera_evidence.py) desc, then Gene asc, then TE insertion asc -- all
-# three visible. Score ranks a pair's own evidence and is not a verdict; no
-# confidence tier is computed here, and any column header re-sorts on click.
+# One line per gene-TE pair: the pair's count-matrix shape with the most
+# reads (results/count_matrix/candidate_shapes.tsv.gz), or its strongest
+# shape when none has a matrix row; the other shapes fold under it (DataTables
+# child rows), and a switch lists every shape as its own row. Pairs open
+# sorted by Pair score (the best evidence_score of any of their shapes, see
+# chimera_evidence.py), then Gene, then TE insertion. A compact column set
+# shows first; "More details" shows every evidence column. The count matrix's
+# TE-initiated transcripts with no gene are lines too, gene "(no gene)".
 #
 # Two columns are new here and don't exist in candidates.tsv.gz: "Gene locus"
 # and "TE locus", a ready-to-paste IGV coordinate ("chr:start-end") for every
@@ -59,6 +62,11 @@
 #   Rscript chimera_candidates_explorer.R \
 #       candidates.tsv.gz gene_id_to_name.tsv.gz genes.bed te.bed \
 #       telocal_totals.tsv assembly_totals.tsv out.html
+# candidate_shapes.tsv.gz (count_matrix_aggregate.py --out-shapes) and
+# count_matrix.min_samples give each shape's count-matrix row or why it has
+# none, and the TE-initiated transcripts with no gene; "- 0" without the
+# count matrix. One line per gene-TE pair, the other shapes folded under it
+# (see "one line per gene-TE pair" below).
 # telocal_totals.tsv / assembly_totals.tsv may be header-only (0 data rows)
 # when the corresponding screen didn't run -- every row's cohort-total join
 # then resolves to NA (rendered as an empty DT cell), same convention as
@@ -69,11 +77,12 @@ suppressMessages({
 })
 
 args <- commandArgs(trailingOnly = TRUE)
-if (length(args) != 7) {
+if (!length(args) %in% c(7, 9)) {
     stop(paste(
         "usage: chimera_candidates_explorer.R candidates.tsv.gz",
         "gene_id_to_name.tsv.gz genes.bed te.bed",
-        "telocal_totals.tsv assembly_totals.tsv out.html"
+        "telocal_totals.tsv assembly_totals.tsv out.html",
+        "[candidate_shapes.tsv.gz|- min_samples]"
     ))
 }
 candidates_path <- args[1]
@@ -83,6 +92,8 @@ te_bed_path <- args[4]
 telocal_totals_path <- args[5]
 assembly_totals_path <- args[6]
 out_html <- args[7]
+shapes_path <- if (length(args) == 9) args[8] else "-"
+min_samples <- if (length(args) == 9) as.integer(args[9]) else 0L
 
 # "." (or blank) -> NA, an empty DT cell -- not 0. chimera_evidence.py uses
 # "." for telocal_count specifically to keep "TElocal never ran" (NA here)
@@ -401,91 +412,468 @@ descriptions <- c(
 )
 stopifnot(length(descriptions) == ncol(df))
 
-score_col <- which(colnames(df) == "Score") - 1L
-gene_col <- which(colnames(df) == "Gene") - 1L
-te_col <- which(colnames(df) == "TE insertion") - 1L
-# Hidden by default (still present, searchable, exportable) -- reduces
-# initial layout/render cost at high row/column counts without dropping any
-# data. Computed from column NAME, not a hardcoded position, so this can't
-# silently drift if a column is added/reordered above. Type / Status /
-# Replaces exons stay visible -- the classification readers come here
-# looking for, unlike gene_id (redundant with "Gene" next to it) and the four
-# Screen evidence/Corroboration flag/count columns (redundant with the CR
-# motif / SJ motif / Assembly strand / Replicated / TElocal reads columns
-# now shown individually -- same reason chimera_candidates_table_mqc.py
-# dropped them from its own table entirely rather than hiding them).
-hidden_cols <- which(colnames(df) %in% c(
-    "gene_id", "Screen evidence flags", "Screen evidence count",
-    "Corroboration flags", "Corroboration count"
-)) - 1L
+names(descriptions) <- colnames(df)
 
-header_titles <- descriptions
+# --- count matrix: each shape's matrix row, or why it has none --------------
+# results/count_matrix/candidate_shapes.tsv.gz (count_matrix_aggregate.py),
+# "-" when the count matrix did not run.
+reason_label <- c(
+    modelled = "in matrix",
+    annotated = "annotated",
+    antisense_not_te_initiated = "antisense, not TE-initiated",
+    no_assembled_transcript = "no assembled transcript",
+    below_min_samples = sprintf("in < %d samples", min_samples),
+    no_model = "no model"
+)
+fac_cols <- names(df)[vapply(df, is.factor, logical(1))]
+df[fac_cols] <- lapply(df[fac_cols], as.character)
+num_or_na <- function(x) suppressWarnings(as.numeric(replace(x, x %in% c(".", ""), NA)))
+shape_key <- function(g, t, ty, st, r) paste(g, t, ty, st, r, sep = "\t")
+
+have_cm <- shapes_path != "-" && file.exists(shapes_path)
+cm_status <- rep(if (have_cm) "." else "not run", nrow(df))
+cm_row <- cm_locus <- cm_shared <- rep(".", nrow(df))
+cm_mean <- cm_novel <- cm_anti <- rep(NA_real_, nrow(df))
+tetx <- NULL
+if (have_cm) {
+    shp <- read.delim(shapes_path, colClasses = "character", check.names = FALSE)
+    is_tx <- shp$gene_id == "."
+    tetx <- shp[is_tx, , drop = FALSE]
+    shp <- shp[!is_tx, , drop = FALSE]
+    i <- match(shape_key(candidates$gene_id, candidates$te_id, col_or_dot("chimera_type"),
+                         col_or_dot("chimera_status"), col_or_dot("replaces_gene_exons")),
+               shape_key(shp$gene_id, shp$te_id, shp$chimera_type, shp$chimera_status,
+                         shp$replaces_gene_exons))
+    lab <- unname(reason_label[shp$reason[i]])
+    cm_status <- ifelse(is.na(lab), ".", lab)
+    cm_row <- ifelse(is.na(i), ".", shp$feature[i])
+    cm_mean <- num_or_na(shp$mean_count[i])
+    cm_novel <- num_or_na(shp$mean_novel_reads[i])
+    cm_anti <- num_or_na(shp$antisense_overlap_frac[i])
+    cm_shared <- ifelse(is.na(i), ".", shp$shares_model_with[i])
+    # the model's span; for a shape with no model, its own evidence's
+    ev_locus <- if ("evidence_locus" %in% names(shp)) shp$evidence_locus[i] else rep(".", length(i))
+    cm_locus <- ifelse(is.na(i), ".",
+                       ifelse(shp$model_locus[i] %in% c(".", ""), ev_locus, shp$model_locus[i]))
+}
+extra <- data.frame(
+    "Samples" = pmax(df[["CR samples"]], df[["SJ samples"]], na.rm = TRUE),
+    "Count matrix" = cm_status,
+    "Mean count" = cm_mean,
+    "New-part reads" = cm_novel,
+    "Antisense on gene exons" = cm_anti,
+    "Shape locus" = cm_locus,
+    "Matrix row" = cm_row,
+    "Shares model with" = cm_shared,
+    check.names = FALSE, stringsAsFactors = FALSE
+)
+df <- cbind(df, extra)
+descriptions <- c(descriptions,
+    "Samples" = "The larger of CR samples / SJ samples.",
+    "Count matrix" = paste(
+        "Whether this shape has a row in results/count_matrix/ (in matrix), or",
+        "why not: annotated (the GENCODE transcript already counts it);",
+        "antisense, not TE-initiated / no assembled transcript (antisense and",
+        "extended shapes are modelled from assembled transcripts only);",
+        sprintf("in < %d samples (count_matrix.min_samples);", min_samples),
+        "no model (its junctions do not make a full exon chain, e.g. a",
+        "te_exonized call with only one of its two junctions). \"not run\"",
+        "without the count matrix."),
+    "Mean count" = paste(
+        "Salmon count of the shape's matrix row, mean over samples. Long",
+        "models (extended shapes) carry the gene's body and its reads; compare",
+        "New-part reads."),
+    "New-part reads" = paste(
+        "Fragments touching the model's new part (TE exon, extension, new",
+        "splice), mean over samples (chimera_novel_reads_matrix.tsv.gz).",
+        "Shapes sharing a TE exon get similar values."),
+    "Antisense on gene exons" = paste(
+        "Antisense shapes: share of the model's exonic bases on the gene's",
+        "exons. On an unstranded library those reads cannot be told from the",
+        "gene's, so a high value means the count is partly the gene's."),
+    "Shape locus" = paste(
+        "Where the shape is, ready to paste into IGV: the span of its",
+        "transcript model(s) when it has a matrix row (exons in",
+        "results/count_matrix/reference/chimera_models.bed), otherwise the span",
+        "of its own junctions and assembled transcripts."),
+    "Matrix row" = "The shape's row name in results/count_matrix/counts_matrix.tsv.gz.",
+    "Shares model with" = paste(
+        "Other matrix rows built from the same transcript model: salmon",
+        "counts its reads towards each, so these counts are not independent.")
+)
+
+# TE-initiated transcripts with no gene: a line each
+if (!is.null(tetx) && nrow(tetx) > 0) {
+    tx <- as.data.frame(setNames(rep(list(rep(NA, nrow(tetx))), ncol(df)), names(df)),
+                        check.names = FALSE)
+    tx[["Gene"]] <- "(no gene)"
+    tx[["gene_id"]] <- "."
+    tx[["TE insertion"]] <- tetx$te_id
+    tx[["Gene locus"]] <- "."
+    tl <- unname(te_loci[tetx$te_id])
+    tx[["TE locus"]] <- ifelse(is.na(tl), ".", tl)
+    tx[["TE subfamily"]] <- tetx$te_subfamily
+    tx[["TE family"]] <- tetx$te_family
+    tx[["TE class"]] <- tetx$te_class
+    tx[["TE position"]] <- "intergenic"
+    tx[["Found by"]] <- "assembly"
+    tx[["Shape found by"]] <- "assembly"
+    tx[["Type"]] <- "te_initiated"
+    tx[["Status"]] <- "novel"
+    tx[["Replaces exons"]] <- "."
+    tx[["Count matrix"]] <- "in matrix"
+    tx[["Mean count"]] <- num_or_na(tetx$mean_count)
+    tx[["New-part reads"]] <- num_or_na(tetx$mean_novel_reads)
+    tx[["Shape locus"]] <- tetx$model_locus
+    tx[["Matrix row"]] <- tetx$feature
+    tx[["Shares model with"]] <- "."
+    df <- rbind(df, tx)
+}
+
+# --- one line per gene-TE pair -------------------------------------------------
+# The line is the pair's matrix shape with the most reads (by Score when its
+# matrix shapes have none); without one, its strongest shape. The pair's other
+# shapes fold under it: matrix shapes first, then by Score. Pairs sort by the
+# best Score of any of their shapes.
+pair <- paste(df$gene_id, df[["TE insertion"]], sep = "|")
+in_m <- df[["Count matrix"]] == "in matrix"
+neg <- function(x) -ifelse(is.na(x), -Inf, x)
+o <- order(pair, !in_m, neg(ifelse(in_m, df[["Mean count"]], NA)), neg(df$Score))
+df <- df[o, , drop = FALSE]
+pair <- pair[o]
+in_m <- in_m[o]
+runs <- rle(pair)$lengths
+rank <- sequence(runs)
+pair_id <- rep(seq_along(runs), runs)
+n_shapes <- rep(runs, runs)
+n_in <- ave(as.integer(in_m), pair_id, FUN = sum)
+pair_score <- ave(ifelse(is.na(df$Score), -Inf, df$Score), pair_id, FUN = max)
+pair_score[!is.finite(pair_score)] <- NA
+shapes_txt <- ifelse(rank > 1, "", ifelse(
+    n_shapes == 1, if (have_cm) ifelse(n_in == 1, "1 shape, in matrix", "1 shape") else "1 shape",
+    if (have_cm) sprintf("%d shapes, %d in matrix", n_shapes, n_in) else sprintf("%d shapes", n_shapes)))
+# the folded shapes' text, so the search box finds a pair by them too
+fold_text <- tapply(
+    paste(df$Type, df$Status, df[["Count matrix"]], df[["Shape found by"]])[rank > 1],
+    pair_id[rank > 1], paste, collapse = " ")
+fold <- ifelse(rank == 1, unname(fold_text[as.character(pair_id)]), "")
+fold[is.na(fold)] <- ""
+df <- cbind(
+    data.frame(" " = ifelse(rank == 1 & n_shapes > 1, paste("▸", n_shapes - 1), ""),
+               "Pair score" = pair_score, "Shapes" = shapes_txt,
+               check.names = FALSE, stringsAsFactors = FALSE),
+    df,
+    data.frame(".pair" = pair_id, ".rank" = rank, ".folded" = fold,
+               check.names = FALSE, stringsAsFactors = FALSE)
+)
+names(df)[names(df) == "Score"] <- "Shape score"
+descriptions <- c(
+    " " = "Click to show the pair's other shapes.",
+    "Pair score" = paste(
+        "The best evidence_score among the pair's shapes (Shape score of each",
+        "shape). The table opens sorted by it. A ranking of the pair's own",
+        "evidence, not a verdict -- no cutoff is drawn on it."),
+    "Shapes" = "How many shapes the pair has, and how many of them have a count-matrix row.",
+    descriptions,
+    ".pair" = "", ".rank" = "", ".folded" = "")
+names(descriptions)[names(descriptions) == "Score"] <- "Shape score"
+stopifnot(identical(names(descriptions), names(df)))
+df[fac_cols[fac_cols %in% names(df)]] <- lapply(df[fac_cols[fac_cols %in% names(df)]], factor)
+df[["Count matrix"]] <- factor(df[["Count matrix"]])
+
+heads <- df[df$.rank == 1, , drop = FALSE]
+kids <- df[df$.rank > 1, , drop = FALSE]
+# one array per folded shape, same columns as the table; grouped by pair in JS
+kids_json <- jsonlite::toJSON(kids, dataframe = "values", na = "null",
+                              digits = 4, factor = "string")
+
+col0 <- function(name) which(colnames(df) == name) - 1L
+compact <- c(" ", "Gene", "TE insertion", "TE subfamily", "TE class", "TE position",
+             "Pair score", "Shapes", "Type", "Status", "Replaces exons", "Shape score",
+             "Shape found by", "CR reads", "SJ reads", "Samples", "Count matrix",
+             "Mean count", "New-part reads", "Antisense on gene exons", "Shape locus")
+always_hidden <- c("gene_id", "Screen evidence flags", "Screen evidence count",
+                   "Corroboration flags", "Corroboration count",
+                   ".pair", ".rank", ".folded")
+if (!have_cm) {
+    always_hidden <- c(always_hidden, "Count matrix", "Mean count", "New-part reads",
+                       "Antisense on gene exons", "Shape locus", "Matrix row",
+                       "Shares model with")
+}
+details <- setdiff(colnames(df), c(compact, always_hidden))
+idx <- function(names) vapply(names, col0, integer(1), USE.NAMES = FALSE)
+
 sketch <- htmltools::withTags(table(
-    class = "display",
-    thead(
-        tr(lapply(seq_along(colnames(df)), function(i) {
-            th(colnames(df)[i], title = header_titles[i])
-        }))
-    )
+    class = "hover tp-table",
+    thead(tr(lapply(seq_along(colnames(df)), function(i) {
+        th(colnames(df)[i], title = unname(descriptions[i]))
+    })))
 ))
 
+js_cfg <- sprintf(
+    "window.TEPIPE = {kidRows: %s, pairCol: %d, rankCol: %d, toggleCol: %d, foldCol: %d, pairOrder: %s, details: [%s], flat: false, exportAll: false, more: false};",
+    kids_json, col0(".pair"), col0(".rank"), col0(" "), col0(".folded"),
+    sprintf("[[%d,'desc'],[%d,'asc'],[%d,'asc'],[%d,'asc']]", col0("Pair score"),
+            col0("Gene"), col0("TE insertion"), col0(".rank")),
+    paste(idx(details), collapse = ","))
+# Cell display: formatted numbers, the count-matrix status as a pill,
+# monospace ids and loci. Sorting, filtering and export see the raw values.
+cols_js <- function(names) paste(idx(intersect(names, colnames(df))), collapse = ",")
+js_cfg <- paste0(js_cfg, sprintf("
+(function(T) {
+  var num2 = [%s], num1 = [%s], ints = [%s], pct = [%s], pill = [%s], mono = [%s], bold = [%s];
+  function esc(v) { return String(v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+  function fmt(v, d) { return Number(v).toLocaleString('en-US', {minimumFractionDigits: d, maximumFractionDigits: d}); }
+  T.cell = function(c, v) {
+    if (v === null || v === undefined || v === '' || v === 'NA') return '';
+    if (num2.indexOf(c) >= 0) return fmt(v, 2);
+    if (num1.indexOf(c) >= 0) return fmt(v, 1);
+    if (ints.indexOf(c) >= 0) return fmt(v, 0);
+    if (pct.indexOf(c) >= 0) return Math.round(100 * v) + '%%';
+    if (pill.indexOf(c) >= 0) {
+      if (v === '.' || v === 'not run') return esc(v);
+      return '<span class=\"tp-pill ' + (v === 'in matrix' ? 'tp-in' : 'tp-out') + '\">' + esc(v) + '</span>';
+    }
+    if (mono.indexOf(c) >= 0) return '<span class=\"tp-mono\">' + esc(v) + '</span>';
+    if (bold.indexOf(c) >= 0) return '<span class=\"tp-gene\">' + esc(v) + '</span>';
+    return esc(v);
+  };
+})(window.TEPIPE);",
+    cols_js(c("Pair score", "Shape score", "TE mappability", "SJ unique fraction",
+              "Assembly TE vs intron depth")),
+    cols_js(c("Mean count", "New-part reads", "TElocal reads", "Assembly reads")),
+    cols_js(c("CR reads", "SJ reads", "CR events", "SJ events", "Distance")),
+    cols_js("Antisense on gene exons"),
+    cols_js("Count matrix"),
+    cols_js(c("TE insertion", "Gene locus", "TE locus", "Shape locus", "Matrix row",
+              "Found by", "Shape found by", "gene_id", "Assembly transcript IDs")),
+    cols_js("Gene")))
+
+# Folded shapes are DataTables child rows, built from window.TEPIPE.kids with
+# one <td> per visible column, so they line up with the pair's line and stay
+# under it whatever the sort. "One line per shape" adds them as ordinary
+# rows (every column filter then sees them); export can take every shape.
+callback <- DT::JS("
+var T = window.TEPIPE;
+T.kids = {};
+T.kidRows.forEach(function(r) { (T.kids[r[T.pairCol]] = T.kids[r[T.pairCol]] || []).push(r); });
+function esc(v) {
+  if (v === null || v === undefined) return '';
+  return String(v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+function kidRows(p) {
+  var vis = table.columns().visible().toArray();
+  return (T.kids[p] || []).map(function(r) {
+    var tr = $('<tr class=\"tp-kid\"></tr>');
+    for (var c = 0; c < r.length; c++) if (vis[c]) tr.append($('<td></td>').html(c === T.toggleCol ? '' : T.cell(c, r[c])));
+    return tr;
+  });
+}
+function openRow(row) {
+  var d = row.data(); if (!d || d[T.rankCol] > 1 || !T.kids[d[T.pairCol]]) return;
+  row.child(kidRows(d[T.pairCol])).show();
+  $(row.node()).addClass('tp-open');
+  $('td', row.node()).eq(0).text('\\u25be ' + T.kids[d[T.pairCol]].length);
+}
+function closeRow(row) {
+  var d = row.data(); row.child.hide(); $(row.node()).removeClass('tp-open');
+  if (d && T.kids[d[T.pairCol]]) $('td', row.node()).eq(0).text('\\u25b8 ' + T.kids[d[T.pairCol]].length);
+}
+function reopen() {
+  table.rows('.tp-open').every(function() { this.child(kidRows(this.data()[T.pairCol])).show(); });
+}
+T.allKids = function() { return T.kidRows; };
+T.setFlat = function(on) {
+  if (on === T.flat) return;
+  table.rows('.tp-open').every(function() { closeRow(this); });
+  if (on) table.rows.add(T.allKids());
+  else table.rows(function(i, d) { return d[T.rankCol] > 1; }).remove();
+  T.flat = on; table.column(T.toggleCol).visible(!on);
+  // one line per shape: each pair's lines together, its leading shape first
+  if (on) table.order(T.pairOrder);
+  table.draw();
+};
+T.setMore = function(on) { T.more = on; table.columns(T.details).visible(on); reopen(); };
+table.on('click', 'tbody td', function() {
+  var tr = $(this).closest('tr'); if (tr.hasClass('tp-kid') || T.flat) return;
+  if (table.cell(this).index() && table.cell(this).index().column !== T.toggleCol) return;
+  var row = table.row(tr); if (row.child.isShown()) closeRow(row); else openRow(row);
+});
+// a search that matches a folded shape opens its pair
+table.on('draw', function() {
+  var q = table.search().toLowerCase(); if (!q || T.flat) return;
+  table.rows({page: 'current'}).every(function() {
+    var d = this.data(); if (d[T.foldCol] && String(d[T.foldCol]).toLowerCase().indexOf(q) >= 0 && !this.child.isShown()) openRow(this);
+  });
+});
+")
+
+# copy / CSV / Excel: what the table shows, or every shape when the export
+# switch says so (the folded shapes are added for the export, then removed)
+export_btn <- function(kind) {
+    list(extend = kind, exportOptions = list(columns = ":not(.tp-helper)"),
+         action = DT::JS(sprintf(
+             "function(e, dt, node, config) {
+                var T = window.TEPIPE, tmp = T.exportAll && !T.flat;
+                if (tmp) T.setFlat(true);
+                $.fn.dataTable.ext.buttons.%s.action.call(this, e, dt, node, config);
+                if (tmp) T.setFlat(false);
+              }", c(copy = "copyHtml5", csv = "csvHtml5", excel = "excelHtml5")[[kind]])))
+}
+switch_btn <- function(text_off, text_on, js_set) {
+    # extend = "": a plain button (DT's R side needs the field on every button)
+    list(extend = "", text = text_off, action = DT::JS(sprintf(
+        "function(e, dt, node) {
+           var on = !$(node).hasClass('tp-on'); $(node).toggleClass('tp-on', on);
+           dt.button(node).text(on ? %s : %s);
+           %s(on);
+         }", jsonlite::toJSON(text_on, auto_unbox = TRUE),
+        jsonlite::toJSON(text_off, auto_unbox = TRUE), js_set)))
+}
+buttons <- list(
+    switch_btn("More details", "Fewer details", "window.TEPIPE.setMore"),
+    switch_btn("One line per shape", "One line per pair", "window.TEPIPE.setFlat"),
+    switch_btn("Export: lines shown", "Export: all shapes", "(function(on){window.TEPIPE.exportAll = on;})"),
+    export_btn("copy"), export_btn("csv"), export_btn("excel")
+)
+
+n_pairs <- nrow(heads)
 widget <- DT::datatable(
-    df,
+    heads,
     container = sketch,
     rownames = FALSE,
+    # escaped by window.TEPIPE.cell (the display renderer for every column)
+    escape = FALSE,
     filter = "top",
     extensions = "Buttons",
-    caption = htmltools::tags$caption(
-        style = "caption-side: top; text-align: left;",
-        htmltools::HTML(sprintf(
-            "<strong>%d</strong> gene-TE chimera candidate pairs from <code>%s</code>. ",
-            nrow(df), candidates_path
-        )),
-        "Sorted by ", htmltools::strong("Score"),
-        " (hover the header): it ranks each pair's own evidence and is not a verdict.",
-        " Click a header to sort (hover a header for what it means); use the",
-        " boxes/sliders under the headers to filter. Gene locus / TE locus",
-        " are ready to paste into IGV's locus box.",
-        htmltools::tags$br(), htmltools::tags$br(),
-        htmltools::em(
-            "Acronyms: TE = transposable element. In Found by / Evidence",
-            "flags, cr = chimeric-reads screen (STAR), sj = SJ.out.tab",
-            "screen (STAR), assembly = StringTie screen."
-        )
-    ),
+    callback = callback,
     options = list(
         pageLength = 25,
         lengthMenu = list(c(25, 50, 100, 500, -1), c("25", "50", "100", "500", "All")),
         scrollX = TRUE,
-        order = list(list(score_col, "desc"), list(gene_col, "asc"),
-                     list(te_col, "asc")),
+        order = list(list(col0("Pair score"), "desc"), list(col0("Gene"), "asc"),
+                     list(col0("TE insertion"), "asc")),
         # Large-table performance: deferRender skips per-row work until a
         # row is actually displayed; autoWidth off skips DataTables'
         # automatic column-width measurement pass across every row/column.
-        # Both are additive, zero behavior change to sort/search/filter, no
-        # new dependency (r-dt already ships both). Neither shrinks the
-        # embedded data payload -- see the script-level comment above on
-        # why that's close to a hard floor for this single-file design.
         deferRender = TRUE,
         autoWidth = FALSE,
-        columnDefs = list(list(visible = FALSE, targets = hidden_cols)),
+        columnDefs = list(
+            list(visible = FALSE, targets = idx(c(always_hidden, details))),
+            list(className = "tp-helper", targets = idx(c(" ", ".pair", ".rank", ".folded"))),
+            list(className = "tp-toggle", orderable = FALSE, searchable = FALSE, targets = col0(" ")),
+            list(className = "dt-right", targets = idx(intersect(c(
+                "Pair score", "Shape score", "CR reads", "SJ reads", "Samples", "Mean count",
+                "New-part reads", "Antisense on gene exons"), colnames(df)))),
+            list(targets = "_all", render = DT::JS(
+                "function(d, t, r, m) { return t === 'display' ? window.TEPIPE.cell(m.col, d) : d; }"))
+        ),
         dom = "Blfrtip",
-        buttons = list("copy", "csv", "excel")
+        buttons = buttons
     )
 )
 
-# Modern sans-serif stack (Helvetica/Arial, with the OS-native UI fonts
-# preferred where available) applied to the whole page, not just the table
-# -- injected as a plain <style> tag rather than a DT `class`/theme option,
-# so it survives saveWidget(selfcontained = TRUE) as ordinary embedded CSS.
-widget <- htmlwidgets::appendContent(widget, htmltools::tags$style(htmltools::HTML(
-    paste0(
-        "body, table.dataTable, .dataTables_wrapper { font-family: ",
-        "-apple-system, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, ",
-        "sans-serif; }"
-    )
-)))
+header <- htmltools::div(
+    class = "tp-head",
+    htmltools::div(class = "tp-tag", "TEpipe · gene-TE chimera candidates"),
+    htmltools::h1(sprintf("%s gene-TE pairs, %s shapes",
+                          format(n_pairs, big.mark = ","), format(nrow(df), big.mark = ","))),
+    htmltools::p(
+        "One line per pair: its count-matrix shape with the most reads, or its",
+        "strongest shape when none has a matrix row. Click ▸ for the pair's",
+        "other shapes; \"One line per shape\" lists them all as rows, and \"More",
+        "details\" shows every evidence column. Pairs sort by Pair score (hover a",
+        "header for what a column means): it ranks each pair's own evidence and is",
+        "not a verdict. The search box also finds folded shapes."),
+    htmltools::p(class = "tp-src", htmltools::code(candidates_path))
+)
+legend <- htmltools::div(
+    class = "tp-legend",
+    htmltools::div(htmltools::strong("Count matrix:"), if (have_cm) paste(
+        "in matrix, or why the shape has no row: annotated (the GENCODE transcript",
+        "already counts it) ·", sprintf("in < %d samples", min_samples),
+        "(count_matrix.min_samples) · antisense, not TE-initiated / no assembled",
+        "transcript (modelled from assembled transcripts only) · no model (its",
+        "junctions do not make a full exon chain).") else
+        "not run in this pipeline run (count_matrix.enabled: false)."),
+    htmltools::div(htmltools::strong("Mean count"), "is the salmon count of the shape's",
+        "matrix row, mean over samples; New-part reads counts only fragments on",
+        "its new part. Gene, TE and Shape locus are ready to paste into IGV."),
+    htmltools::div(htmltools::strong("Acronyms:"), "TE = transposable element; cr =",
+        "chimeric-reads screen (STAR), sj = SJ.out.tab screen (STAR), assembly =",
+        "StringTie screen.")
+)
+
+font_face <- function(file, family, weight) {
+    sprintf("@font-face{font-family:'%s';font-weight:%d;font-style:normal;font-display:swap;src:url(data:font/woff2;base64,%s) format('woff2');}",
+            family, weight, jsonlite::base64_enc(readBin(file, "raw", file.info(file)$size)))
+}
+# IBM Plex, embedded (workflow/resources/fonts): the page fetches nothing
+script_arg <- grep("^--file=", commandArgs(trailingOnly = FALSE), value = TRUE)
+font_dir <- file.path(dirname(normalizePath(sub("^--file=", "", script_arg[1]))), "..",
+                      "resources", "fonts")
+fonts <- if (dir.exists(font_dir)) paste0(
+    font_face(file.path(font_dir, "ibm-plex-sans-latin-400-normal.woff2"), "IBM Plex Sans", 400),
+    font_face(file.path(font_dir, "ibm-plex-sans-latin-600-normal.woff2"), "IBM Plex Sans", 600),
+    font_face(file.path(font_dir, "ibm-plex-mono-latin-400-normal.woff2"), "IBM Plex Mono", 400)
+) else ""
+
+css <- paste0(fonts, "
+:root { --bg:#f7f8f7; --panel:#ffffff; --fg:#1d2320; --muted:#5d6862; --line:#dfe4e1; --line2:#eef1ef;
+  --accent:#1f6f5c; --accent-soft:#e2f0eb; --child:#f4f7f5; --out:#8a5a14; --out-soft:#f7ecda;
+  --sans:'IBM Plex Sans',-apple-system,'Segoe UI','Helvetica Neue',Helvetica,Arial,sans-serif;
+  --mono:'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace; }
+@media (prefers-color-scheme: dark) { :root { --bg:#131715; --panel:#1a1f1c; --fg:#e4e9e6; --muted:#9aa6a0;
+  --line:#2d3531; --line2:#232a26; --accent:#6cc4a8; --accent-soft:#1f3a31; --child:#161b18;
+  --out:#e0b36a; --out-soft:#3a2e1b; color-scheme: dark; } }
+html, body { background: var(--bg) !important; color: var(--fg); }
+body { margin: 0; padding: 24px max(16px, 2vw) 40px; font-family: var(--sans); font-size: 14px; line-height: 1.45; }
+body, table.dataTable, .dataTables_wrapper { font-family: var(--sans) !important; color: var(--fg); }
+.tp-head { display: grid; gap: 6px; max-width: 1280px; margin-bottom: 14px; }
+.tp-head h1 { font-size: 20px; font-weight: 600; margin: 0; }
+.tp-head p { margin: 0; color: var(--muted); max-width: 90ch; }
+.tp-tag { font-family: var(--mono); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.tp-src code { font-family: var(--mono); font-size: 12px; }
+.tp-legend { display: grid; gap: 6px; color: var(--muted); font-size: 13px; max-width: 90ch; margin-top: 16px; }
+.tp-legend strong { color: var(--fg); font-weight: 600; }
+.dataTables_wrapper .dt-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.dataTables_wrapper .dt-buttons .dt-button { font: inherit; font-size: 13px; margin: 0; padding: 6px 12px;
+  border: 1px solid var(--line) !important; border-radius: 6px !important; background: var(--panel) !important;
+  color: var(--fg) !important; box-shadow: none !important; }
+.dataTables_wrapper .dt-buttons .dt-button:hover { background: var(--line2) !important; }
+.dataTables_wrapper .dt-buttons .dt-button.tp-on { background: var(--accent-soft) !important; color: var(--accent) !important;
+  border-color: var(--accent) !important; font-weight: 600; }
+.dataTables_wrapper .dataTables_filter input, .dataTables_wrapper .dataTables_length select,
+table.dataTable thead input, table.dataTable thead select { font: inherit; font-size: 13px; padding: 5px 8px;
+  border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--fg); }
+.dataTables_wrapper .dataTables_info, .dataTables_wrapper .dataTables_length,
+.dataTables_wrapper .dataTables_filter { color: var(--muted) !important; font-size: 13px; }
+.dataTables_wrapper .dataTables_scroll { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); overflow: hidden; }
+table.dataTable { border-collapse: collapse !important; font-size: 13px; background: var(--panel); }
+table.dataTable thead th { background: var(--panel); color: var(--muted); font-size: 12px; font-weight: 600;
+  border-bottom: 1px solid var(--line) !important; padding: 8px 10px !important; white-space: nowrap; }
+table.dataTable thead td { background: var(--panel); border-bottom: 1px solid var(--line) !important; }
+table.dataTable tbody td { padding: 7px 10px !important; border-top: 1px solid var(--line2) !important;
+  white-space: nowrap; font-variant-numeric: tabular-nums; }
+table.dataTable tbody tr { background: var(--panel) !important; color: var(--fg); }
+table.dataTable.hover tbody tr:hover, table.dataTable tbody tr:hover > td { background: var(--line2) !important; }
+table.dataTable tbody tr.tp-kid td { background: var(--child) !important; }
+td.tp-toggle { cursor: pointer; color: var(--accent); font-weight: 600; }
+.tp-pill { display: inline-block; font-size: 11px; padding: 1px 8px; border-radius: 999px; white-space: nowrap; }
+.tp-in { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.tp-out { background: var(--out-soft); color: var(--out); }
+.tp-mono { font-family: var(--mono); font-size: 12px; }
+.tp-gene { font-weight: 600; }
+.dataTables_wrapper .dataTables_paginate .paginate_button { color: var(--fg) !important; border-radius: 6px; }
+.dataTables_wrapper .dataTables_paginate .paginate_button.current { background: var(--accent-soft) !important;
+  color: var(--accent) !important; border: 1px solid var(--accent) !important; }
+")
+
+widget <- htmlwidgets::prependContent(widget, htmltools::tags$script(htmltools::HTML(js_cfg)),
+                                      htmltools::tags$style(htmltools::HTML(css)), header)
+widget <- htmlwidgets::appendContent(widget, legend)
 
 htmlwidgets::saveWidget(widget, out_html, selfcontained = TRUE,
                          title = "Gene-TE chimera candidates")
-cat(sprintf("chimera candidates explorer: %d rows -> %s\n", nrow(df), out_html))
+cat(sprintf("chimera candidates explorer: %d pairs, %d shapes -> %s\n",
+            n_pairs, nrow(df), out_html))

@@ -63,16 +63,32 @@ Writes, in --outdir:
                        antisense_overlap_frac (antisense models: share of
                        the model's exonic bases on the gene's exons; "."
                        otherwise), model_bp (exonic length), novel_bp (of
-                       it, bases off the gene's annotated exons). One model
+                       it, bases off the gene's annotated exons), chrom,
+                       start (0-based), end, strand. One model
                        carrying several shapes (an
                        assembled transcript with a retained intron and a TE
                        3' end) is one target with a row per shape
+  chimera_models.bed   the models as BED12 (0-based; name
+                       <chimera_id or te_id>|<model_id>), one line per model
+                       and the matrix row it counts towards, for IGV
   novel_parts.tsv      model_id, chrom, strand, segments, junctions: what of
                        each model is new -- exonic stretches off the gene's
                        annotated exons, and introns no GENCODE transcript of
                        the gene has (start-end, 0-based half-open, comma
                        list; "." none). count_matrix_novel_reads.py counts
                        the reads touching them
+  shape_status.tsv     every candidates.tsv.gz shape (gene_id, te_id,
+                       chimera_type, chimera_status, replaces_gene_exons):
+                       feature (its CHIM: row, "." for none) and reason:
+                       modelled, annotated (the GENCODE transcript counts
+                       it), antisense_not_te_initiated,
+                       no_assembled_transcript (extended / antisense rows
+                       are modelled from assembled transcripts only),
+                       below_min_samples, or no_model (its junctions do not
+                       make a full exon chain, e.g. a te_exonized call with
+                       only one of its two junctions); evidence_locus
+                       (chr:start-end, 1-based, spanning the shape's own
+                       junctions and assembled transcripts)
   targets.gtf          all targets, for STAR genomeGenerate --sjdbGTFfile
   targets.fa           their sequences, for salmon
   targets.tsv          target_id -> feature (row of the count matrix:
@@ -167,18 +183,19 @@ def build_models(a, by_gene):
     """[(key, source, chrom, strand, exons)] for the modelled calls, key =
     (gene_id, te_id, chimera_type, chimera_status, replaces_gene_exons): one
     candidates.tsv.gz row, whose models are built only from its own
-    junctions/transcripts."""
+    junctions/transcripts. Also {key: reason} for every candidates row: why
+    it gets no model (annotated, antisense_not_te_initiated,
+    no_assembled_transcript, below_min_samples), or "candidate" when it
+    passed these tests (main() then tells modelled from no_model)."""
     cand = pd.read_csv(a.candidates, sep="\t", low_memory=False, dtype=str)
-    cand = cand[cand.chimera_status.isin(["novel", "extended"])
-                | ((cand.chimera_status == "antisense")
-                   & (cand.chimera_type == "te_initiated"))]
     if "assembly_transcript_ids" not in cand:
         cand = cand.assign(assembly_transcript_ids=".")
     asm_lists = [ids.split(",") if isinstance(ids, str) and ids not in (".", "") else []
                  for ids in cand.assembly_transcript_ids]
     # extended and antisense rows are modelled from assembled transcripts only
     has_asm = pd.Series([bool(v) for v in asm_lists], index=cand.index)
-    keep = (cand.chimera_status == "novel") | has_asm
+    st = cand.chimera_status
+    reason = pd.Series("candidate", index=cand.index)
     if a.min_samples > 1:
         cols = [c for c in ("cr_max_samples", "sj_max_samples") if c in cand]
         ms = (cand[cols].apply(pd.to_numeric, errors="coerce").fillna(0).max(axis=1)
@@ -186,7 +203,14 @@ def build_models(a, by_gene):
         n_expr = assembly_samples_expressed(a)
         asm_ms = pd.Series([max((n_expr.get(t, 0) for t in v), default=0) for v in asm_lists],
                            index=cand.index)
-        keep &= (ms >= a.min_samples) | (asm_ms >= a.min_samples)
+        reason[(ms < a.min_samples) & (asm_ms < a.min_samples)] = "below_min_samples"
+    # the most basic reason wins: checked last, so written last
+    reason[(st != "novel") & ~has_asm] = "no_assembled_transcript"
+    reason[(st == "antisense") & (cand.chimera_type != "te_initiated")] = "antisense_not_te_initiated"
+    reason[~st.isin(["novel", "extended", "antisense"])] = st[~st.isin(["novel", "extended", "antisense"])]
+    why = dict(zip(zip(cand.gene_id, cand.te_id, cand.chimera_type, st,
+                       cand.replaces_gene_exons), reason))
+    keep = reason == "candidate"
     asm_lists = [v for v, k in zip(asm_lists, keep) if k]
     cand = cand[keep]
     keys = list(zip(cand.gene_id, cand.te_id, cand.chimera_type, cand.chimera_status,
@@ -308,7 +332,7 @@ def build_models(a, by_gene):
                 ex = sorted(gene_part(g, strand, D1, "up") + [tx] + gene_part(g, strand, A2, "down"))
                 if ok(ex):
                     models.append((k, "junction_exonized", chrom, strand, ex))
-    return pairs, models
+    return pairs, models, why
 
 
 def assembly_samples_expressed(a):
@@ -382,6 +406,40 @@ def te_transcripts(a):
     return out
 
 
+def evidence_spans(a):
+    """{shape key: "chrom:start-end"} (1-based) spanning the shape's own
+    evidence, for every shape the screens report: its splice-junction
+    introns, its same-chromosome chimeric-read breakpoints and its assembled
+    transcripts. A locus for shapes that get no model."""
+    span = {}
+
+    def add(k, chrom, lo, hi):
+        c = span.get(k)
+        if c is None:
+            span[k] = [chrom, lo, hi]
+        elif c[0] == chrom:
+            c[1], c[2] = min(c[1], lo), max(c[2], hi)
+
+    ev = read_table(a.sj_events)
+    if ev is not None:
+        for r in ev.itertuples():
+            add((r.gene_id, r.te_id, r.chimera_type, r.chimera_status, r.replaces_gene_exons),
+                r.chrom, int(r.intron_start), int(r.intron_end))
+    cr = read_table(a.cr_events)
+    if cr is not None:
+        for r in cr.itertuples():
+            if r.donor_chrom == r.acceptor_chrom:
+                d, b = int(r.donor_breakpoint), int(r.acceptor_breakpoint)
+                add((r.gene_id, r.te_id, r.chimera_type, r.chimera_status, r.replaces_gene_exons),
+                    r.donor_chrom, min(d, b), max(d, b))
+    tx = read_table(a.assembly_transcripts)
+    if tx is not None:
+        for r in tx.itertuples():
+            add((r.matched_gene_id, r.te_id, r.chimera_type, r.chimera_status, r.replaces_gene_exons),
+                r.chrom, int(r.transcript_start), int(r.transcript_end))
+    return {k: f"{c}:{lo}-{hi}" for k, (c, lo, hi) in span.items()}
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--candidates", required=True, help="results/chimera/candidates.tsv.gz")
@@ -405,7 +463,7 @@ def main():
     by_gene = defaultdict(list)
     for t in gencode.values():
         by_gene[t["gene_id"]].append(t)
-    pairs, models = build_models(a, by_gene)
+    pairs, models, why = build_models(a, by_gene)
     models += te_transcripts(a)
 
     fasta = a.fasta
@@ -422,6 +480,7 @@ def main():
     t2f = []
     with open(f"{a.outdir}/targets.fa", "w") as out, open(f"{a.outdir}/targets.gtf", "w") as gtf, \
             open(f"{a.outdir}/chimera_models.gtf", "w") as mg, \
+            open(f"{a.outdir}/chimera_models.bed", "w") as bed, \
             open(f"{a.outdir}/novel_parts.tsv", "w") as parts:
         parts.write("model_id\tchrom\tstrand\tsegments\tjunctions\n")
 
@@ -475,8 +534,13 @@ def main():
                 # counted towards each shape
                 t2f.append((mid, feature, "te_transcript" if g == "." else "chimera"))
             done.add((mid, feature))
+            # BED12, one line per model and matrix row it counts towards
+            bed.write(f"{chrom}\t{exons[0][0]}\t{exons[-1][1]}\t{feature.split(':', 1)[1]}|{mid}\t0\t"
+                      f"{strand}\t{exons[0][0]}\t{exons[0][0]}\t0\t{len(exons)}\t"
+                      + ",".join(str(e - s) for s, e in exons) + "\t"
+                      + ",".join(str(s - exons[0][0]) for s, _ in exons) + "\n")
             rows.append((mid, g, te, ctype, status, replaces, src, len(exons), frac,
-                         model_bp, novel_bp))
+                         model_bp, novel_bp, chrom, exons[0][0], exons[-1][1], strand))
         n_te = 0
         for d in te_loci(a.te_gtf):
             # 31 bp: salmon's default k-mer size; anything shorter cannot be
@@ -487,8 +551,20 @@ def main():
                 n_te += 1
     m = pd.DataFrame(rows, columns=["model_id", "gene_id", "te_id", "chimera_type",
                                     "chimera_status", "replaces_gene_exons", "source",
-                                    "n_exons", "antisense_overlap_frac", "model_bp", "novel_bp"])
+                                    "n_exons", "antisense_overlap_frac", "model_bp", "novel_bp",
+                                    "chrom", "start", "end", "strand"])
     m.to_csv(f"{a.outdir}/chimera_models.tsv", sep="\t", index=False)
+    # every candidates.tsv.gz shape: its matrix row, or why it has none
+    modelled = set(zip(m.gene_id, m.te_id, m.chimera_type, m.chimera_status, m.replaces_gene_exons))
+    ev_span = evidence_spans(a)
+    shp = pd.DataFrame([(*k, "CHIM:" + chimera_id(*k) if k in modelled else ".",
+                         "modelled" if k in modelled else ("no_model" if r == "candidate" else r),
+                         ev_span.get(k, "."))
+                        for k, r in why.items()],
+                       columns=["gene_id", "te_id", "chimera_type", "chimera_status",
+                                "replaces_gene_exons", "feature", "reason", "evidence_locus"])
+    shp.to_csv(f"{a.outdir}/shape_status.tsv", sep="\t", index=False)
+    print("candidate shapes:", shp.reason.value_counts().to_dict())
     pd.DataFrame(t2f, columns=["target_id", "feature", "kind"]).to_csv(f"{a.outdir}/targets.tsv", sep="\t", index=False)
     print(f"chimera calls modelled: "
           f"{m[m.gene_id != '.'].groupby(['gene_id', 'te_id', 'chimera_type', 'chimera_status', 'replaces_gene_exons']).ngroups}"

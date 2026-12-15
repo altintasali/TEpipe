@@ -1,6 +1,6 @@
 # -----------------------------------------------------------------------------
 # Combined count matrix: genes, novel gene-TE chimeras and TE loci in one
-# table, every read counted once (config count_matrix, off by default).
+# table, every read counted once (config count_matrix, on by default).
 #
 # TElocal counts genes and TE loci; each chimera screen counts its own calls.
 # Stacking those tables puts the same read in a gene row and a chimera row, so
@@ -24,19 +24,21 @@
 #                            new-part matrix for the chimera rows
 #
 # Reads that fit no target (intronic, intergenic outside TE loci) are not
-# counted. Needs the chimera candidates table, so chimera.chimeric_reads must
-# be enabled; the SJ and assembly screens add models when they are on.
+# counted. Needs the chimera candidates table, so it is skipped (with a
+# warning) when chimera.chimeric_reads is off; the SJ and assembly screens add
+# models when they are on.
 # -----------------------------------------------------------------------------
 import os
 
 COUNT_MATRIX = config["count_matrix"]
 KEEP_COUNT_MATRIX_INDEX = bool(COUNT_MATRIX.get("keep_index", False))
 
-if not CHIMERA_CHIMERIC_READS_ENABLED:
-    raise WorkflowError(
-        "count_matrix.enabled needs chimera.chimeric_reads.enabled: the chimera "
-        "models come from results/chimera/candidates.tsv.gz, which that screen "
-        "builds. Enable it or set count_matrix.enabled: false."
+if len(SAMPLES) < int(COUNT_MATRIX["min_samples"]):
+    logger.warning(
+        f"count_matrix: {len(SAMPLES)} sample(s), fewer than "
+        f"count_matrix.min_samples ({COUNT_MATRIX['min_samples']}), so no chimera "
+        "call qualifies for a model: results/count_matrix/ will hold genes and "
+        "TE copies only. Lower count_matrix.min_samples to model chimeras."
     )
 
 # The genome FASTA, uncompressed (STAR reads it directly; samtools-style
@@ -96,7 +98,9 @@ rule count_matrix_reference:
         gtf=temp(f"{COUNT_MATRIX_REF}/targets.gtf"),
         targets=f"{COUNT_MATRIX_REF}/targets.tsv",
         models_gtf=f"{COUNT_MATRIX_REF}/chimera_models.gtf",
+        models_bed=f"{COUNT_MATRIX_REF}/chimera_models.bed",
         models=f"{COUNT_MATRIX_REF}/chimera_models.tsv",
+        shape_status=f"{COUNT_MATRIX_REF}/shape_status.tsv",
         parts=f"{COUNT_MATRIX_REF}/novel_parts.tsv",
     params:
         outdir=COUNT_MATRIX_REF,
@@ -303,6 +307,7 @@ rule count_matrix_aggregate:
         gz_io=f"{SCRIPTS_DIR}/gz_io.py",
         targets=f"{COUNT_MATRIX_REF}/targets.tsv",
         models=f"{COUNT_MATRIX_REF}/chimera_models.tsv",
+        shape_status=f"{COUNT_MATRIX_REF}/shape_status.tsv",
         candidates="results/chimera/candidates.tsv.gz",
         gene_names="results/reference/gene_id_to_name.tsv.gz",
         quant=expand("results/count_matrix/salmon/{sample}/quant.sf", sample=SAMPLES),
@@ -311,6 +316,7 @@ rule count_matrix_aggregate:
         matrix="results/count_matrix/counts_matrix.tsv.gz",
         features="results/count_matrix/features.tsv.gz",
         novel="results/count_matrix/chimera_novel_reads_matrix.tsv.gz",
+        shapes="results/count_matrix/candidate_shapes.tsv.gz",
     params:
         samples=SAMPLES,
     threads: get_resources("count_matrix_aggregate")["threads"]
@@ -327,4 +333,5 @@ rule count_matrix_aggregate:
         "--models {input.models} --candidates {input.candidates} "
         "--gene-names {input.gene_names} --novel-reads {input.novel} "
         "--out {output.matrix} --features {output.features} "
-        "--out-novel {output.novel} > {log} 2>&1"
+        "--out-novel {output.novel} --shape-status {input.shape_status} "
+        "--out-shapes {output.shapes} > {log} 2>&1"

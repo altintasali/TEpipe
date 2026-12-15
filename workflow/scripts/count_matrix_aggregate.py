@@ -49,6 +49,20 @@ Writes:
               evidence_score for
               the row ("." where they do not apply).
               A separate table so the matrix stays numeric: join on feature.
+  --out-shapes every candidates.tsv.gz shape (gene_id, te_id, chimera_type,
+              chimera_status, replaces_gene_exons) with its matrix row
+              (feature, "." for none), reason (count_matrix_reference.py
+              shape_status.tsv: modelled or why not), mean_count and
+              mean_novel_reads (over the samples; empty without a row) and
+              shares_model_with (the other CHIM: rows its models also count
+              towards, ","-joined; "." none), antisense_overlap_frac,
+              model_locus (chr:start-end spanning its models, 1-based) and
+              evidence_locus (spanning its own junctions and assembled
+              transcripts, for every shape: the locus of shapes with no
+              model).
+              TE-initiated transcripts with no gene are rows too
+              (gene_id "."; with te_subfamily, te_family, te_class, which
+              the explorer cannot take from candidates.tsv.gz for them). For the candidates explorer.
 """
 import argparse
 import os
@@ -139,6 +153,8 @@ def main():
     ap.add_argument("--novel-reads", nargs="+",
                     help="count_matrix_novel_reads.py output, one per sample (--samples order)")
     ap.add_argument("--out-novel", help="fragments on the chimera rows' new parts")
+    ap.add_argument("--shape-status", help="count_matrix_reference.py shape_status.tsv")
+    ap.add_argument("--out-shapes", help="per candidate shape: matrix row, counts, reason")
     a = ap.parse_args()
     if len(a.quant) != len(a.samples):
         sys.exit("--quant and --samples differ in length")
@@ -184,6 +200,44 @@ def main():
             nv.to_csv(fh, sep="\t")
     with open_write(a.features) as fh:
         info.to_csv(fh, sep="\t", index=False)
+    if a.shape_status and a.out_shapes:
+        shp = pd.read_csv(a.shape_status, sep="\t", dtype=str, keep_default_na=False)
+        # TE-initiated transcripts with no gene: a row each, gene_id "."
+        tx = info[info.kind == "te_transcript"]
+        shp = pd.concat([shp, pd.DataFrame({
+            "gene_id": ".", "te_id": tx.te.values, "chimera_type": "te_initiated",
+            "chimera_status": "novel", "replaces_gene_exons": ".",
+            "feature": tx.feature.values, "reason": "modelled",
+            "te_subfamily": tx.te_subfamily.values, "te_family": tx.te_family.values,
+            "te_class": tx.te_class.values})], ignore_index=True)
+        shp["mean_count"] = shp.feature.map(m.mean(axis=1).round(1))
+        shp["mean_novel_reads"] = shp.feature.map(nv.mean(axis=1).round(1)) if a.novel_reads else None
+        shared = {}
+        if a.models:
+            mm = pd.read_csv(a.models, sep="\t", dtype=str)
+            mm["feature"] = ["TETX:" + k[1] if k[0] == "." else "CHIM:" + chimera_id(*k) for k in zip(
+                mm.gene_id, mm.te_id, mm.chimera_type, mm.chimera_status, mm.replaces_gene_exons)]
+            if "chrom" in mm:
+                # IGV locus spanning the row's models (1-based)
+                g = mm.assign(start=pd.to_numeric(mm.start), end=pd.to_numeric(mm.end)).groupby("feature")
+                span = g.chrom.first() + ":" + (g.start.min() + 1).astype(str) + "-" + g.end.max().astype(str)
+                shp["model_locus"] = shp.feature.map(span)
+            mm = mm[mm.gene_id != "."]
+            by_model = mm.groupby("model_id").feature.agg(set)
+            for fs in by_model[by_model.map(len) > 1]:
+                for f in fs:
+                    shared.setdefault(f, set()).update(fs - {f})
+        shp["shares_model_with"] = [",".join(sorted(shared[f])) if f in shared else "."
+                                    for f in shp.feature]
+        shp["antisense_overlap_frac"] = shp.feature.map(
+            info.set_index("feature").antisense_overlap_frac)
+        if "model_locus" not in shp:
+            shp["model_locus"] = None
+        if "evidence_locus" not in shp:
+            shp["evidence_locus"] = None
+        shp = shp.fillna(".")
+        with open_write(a.out_shapes) as fh:
+            shp.to_csv(fh, sep="\t", index=False)
     # each read once (shared targets once), for the shares below
     tot = pd.DataFrame(by_kind).sum(axis=1)
     print(f"features: {info.kind.value_counts().to_dict()}")
