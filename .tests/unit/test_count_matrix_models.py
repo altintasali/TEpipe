@@ -53,8 +53,11 @@ def build(tmp_path):
     (tmp_path / "tpm.tsv").write_text("transcript_id\tS1\tS2\n" + "".join(
         f"{t}\t{a}\t{b}\n" for t, (a, b) in TPM.items()))
     (tmp_path / "asm_tx.tsv").write_text(
-        "transcript_id\tte_id\tmatched_gene_id\tchimera_type\tchimera_status\n"
-        + "".join(f"{ids}\t{te}\t{GENE}\t{ct}\t{st}\n" for te, ct, st, _, ids in CALLS))
+        "transcript_id\tte_id\tmatched_gene_id\tchimera_type\tchimera_status\t"
+        "replaces_gene_exons\tchrom\ttranscript_start\ttranscript_end\n"
+        + "".join(f"{ids}\t{te}\t{GENE}\t{ct}\t{st}\t{rep}\tchr1\t"
+                  f"{ASSEMBLY[ids][1][0][0]}\t{ASSEMBLY[ids][1][-1][1]}\n"
+                  for te, ct, st, rep, ids in CALLS))
     with open(tmp_path / "cand.tsv", "w") as fh:
         fh.write("gene_id\tte_id\tchimera_type\tchimera_status\treplaces_gene_exons\t"
                  "cr_max_samples\tsj_max_samples\tassembly_transcript_ids\n")
