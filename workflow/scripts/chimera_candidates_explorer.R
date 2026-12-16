@@ -432,7 +432,7 @@ shape_key <- function(g, t, ty, st, r) paste(g, t, ty, st, r, sep = "\t")
 
 have_cm <- shapes_path != "-" && file.exists(shapes_path)
 cm_status <- rep(if (have_cm) "." else "not run", nrow(df))
-cm_row <- cm_locus <- cm_shared <- rep(".", nrow(df))
+cm_row <- cm_locus <- cm_shared <- cm_jshared <- rep(".", nrow(df))
 cm_mean <- cm_novel <- cm_anti <- rep(NA_real_, nrow(df))
 tetx <- NULL
 if (have_cm) {
@@ -454,6 +454,8 @@ if (have_cm) {
                        num_or_na(shp$mean_chimera_specific_reads[i]))
     cm_anti <- num_or_na(shp$antisense_overlap_frac[i])
     cm_shared <- ifelse(is.na(i), ".", shp$shares_model_with[i])
+    if (!"junction_shared_with" %in% names(shp)) shp$junction_shared_with <- "."
+    cm_jshared <- ifelse(is.na(i), ".", shp$junction_shared_with[i])
     # the model's span; for a shape with no model, its own evidence's
     ev_locus <- if ("evidence_locus" %in% names(shp)) shp$evidence_locus[i] else rep(".", length(i))
     cm_locus <- ifelse(is.na(i), ".",
@@ -468,6 +470,7 @@ extra <- data.frame(
     "Shape locus" = cm_locus,
     "Matrix row" = cm_row,
     "Shares model with" = cm_shared,
+    "Junction shared with" = cm_jshared,
     check.names = FALSE, stringsAsFactors = FALSE
 )
 df <- cbind(df, extra)
@@ -487,13 +490,15 @@ descriptions <- c(descriptions,
         "models (extended shapes) carry the gene's body and its reads; compare",
         "Chimera-specific reads."),
     "Chimera-specific reads" = paste(
-        "Reads only the chimera can produce: fragments with a read spliced across",
+        "Reads only chimeras with these junctions can produce: fragments with a read spliced across",
         "one of its new junctions (the TE-gene splice, or a splice the gene's",
         "annotation does not have), mean over samples",
         "(chimera_specific_reads_matrix.tsv.gz). Direct evidence the chimera is",
         "expressed. \"no new splice\": the shape adds no junction (an extension,",
         "a retained intron), so its reads cannot be told from pre-mRNA or the",
-        "TE's own transcription."),
+        "TE's own transcription. \"shared\": another matrix row has one of these",
+        "junctions too (Junction shared with); a read across it counts for each",
+        "of them, while salmon (Mean count) gives it to one."),
     "Antisense on gene exons" = paste(
         "Antisense shapes: share of the model's exonic bases on the gene's",
         "exons. On an unstranded library those reads cannot be told from the",
@@ -506,7 +511,10 @@ descriptions <- c(descriptions,
     "Matrix row" = "The shape's row name in results/count_matrix/counts_matrix.tsv.gz.",
     "Shares model with" = paste(
         "Other matrix rows built from the same transcript model: salmon",
-        "counts its reads towards each, so these counts are not independent.")
+        "counts its reads towards each, so these counts are not independent."),
+    "Junction shared with" = paste(
+        "Other matrix rows with one of this shape's new junctions: a read",
+        "across it counts towards Chimera-specific reads of each of them.")
 )
 
 # TE-initiated transcripts with no gene: a line each
@@ -536,6 +544,8 @@ if (!is.null(tetx) && nrow(tetx) > 0) {
     tx[["Shape locus"]] <- tetx$model_locus
     tx[["Matrix row"]] <- tetx$feature
     tx[["Shares model with"]] <- "."
+    if (!"junction_shared_with" %in% names(tetx)) tetx$junction_shared_with <- rep(".", nrow(tetx))
+    tx[["Junction shared with"]] <- tetx$junction_shared_with
     df <- rbind(df, tx)
 }
 
@@ -607,7 +617,7 @@ always_hidden <- c("gene_id", "Screen evidence flags", "Screen evidence count",
 if (!have_cm) {
     always_hidden <- c(always_hidden, "Count matrix", "Mean count", "Chimera-specific reads",
                        "Antisense on gene exons", "Shape locus", "Matrix row",
-                       "Shares model with")
+                       "Shares model with", "Junction shared with")
 }
 details <- setdiff(colnames(df), c(compact, always_hidden))
 idx <- function(names) vapply(names, col0, integer(1), USE.NAMES = FALSE)
@@ -630,13 +640,20 @@ js_cfg <- sprintf(
 cols_js <- function(names) paste(idx(intersect(names, colnames(df))), collapse = ",")
 js_cfg <- paste0(js_cfg, sprintf("
 (function(T) {
-  var num2 = [%s], num1 = [%s], ints = [%s], pct = [%s], pill = [%s], mono = [%s], bold = [%s];
+  var num2 = [%s], num1 = [%s], ints = [%s], pct = [%s], pill = [%s], mono = [%s], bold = [%s], jsh = %d, spec = %d;
   function esc(v) { return String(v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
   function fmt(v, d) { return Number(v).toLocaleString('en-US', {minimumFractionDigits: d, maximumFractionDigits: d}); }
-  T.cell = function(c, v) {
+  T.cell = function(c, v, row) {
     if (v === null || v === undefined || v === '' || v === 'NA') return '';
     if (num2.indexOf(c) >= 0) return fmt(v, 2);
-    if (num1.indexOf(c) >= 0) return v < 0 ? '<span class=\"tp-muted\">no new splice</span>' : fmt(v, 1);
+    if (num1.indexOf(c) >= 0) {
+      if (v < 0) return '<span class=\"tp-muted\">no new splice</span>';
+      var sh = c === spec && row ? row[jsh] : null;
+      if (!sh || sh === '.') return fmt(v, 1);
+      var n = String(sh).split(',').length;
+      return '<span class=\"tp-shared\" title=\"A junction of this shape is also in ' + n +
+        ' other matrix row' + (n > 1 ? 's' : '') + ' (Junction shared with): its reads count for each\">shared</span> ' + fmt(v, 1);
+    }
     if (ints.indexOf(c) >= 0) return fmt(v, 0);
     if (pct.indexOf(c) >= 0) return Math.round(100 * v) + '%%';
     if (pill.indexOf(c) >= 0) {
@@ -656,7 +673,7 @@ js_cfg <- paste0(js_cfg, sprintf("
     cols_js("Count matrix"),
     cols_js(c("TE insertion", "Gene locus", "TE locus", "Shape locus", "Matrix row",
               "Found by", "Shape found by", "gene_id", "Assembly transcript IDs")),
-    cols_js("Gene")))
+    cols_js("Gene"), col0("Junction shared with"), col0("Chimera-specific reads")))
 
 # Folded shapes are DataTables child rows, built from window.TEPIPE.kids with
 # one <td> per visible column, so they line up with the pair's line and stay
@@ -664,6 +681,9 @@ js_cfg <- paste0(js_cfg, sprintf("
 # rows (every column filter then sees them); export can take every shape.
 callback <- DT::JS("
 var T = window.TEPIPE;
+// one table, scrolled by its wrapper: DataTables' scrollX draws the header as
+// a second table whose widths go stale (fonts loading, column toggles)
+$(table.table().node()).wrap('<div class=\"tp-scroll\"></div>');
 T.kids = {};
 T.kidRows.forEach(function(r) { (T.kids[r[T.pairCol]] = T.kids[r[T.pairCol]] || []).push(r); });
 function esc(v) {
@@ -678,7 +698,7 @@ function kidRows(p) {
   return (T.kids[p] || []).map(function(r) {
     var tr = $('<tr class=\"tp-kid\"></tr>');
     for (var c = 0; c < r.length; c++) if (vis[c]) tr.append($('<td></td>').addClass(cls[c])
-      .html(c === T.toggleCol ? '<span class=\"tp-branch\">\u2514</span>' : T.cell(c, r[c])));
+      .html(c === T.toggleCol ? '<span class=\"tp-branch\">\u2514</span>' : T.cell(c, r[c], r)));
     return tr;
   });
 }
@@ -764,7 +784,6 @@ widget <- DT::datatable(
     options = list(
         pageLength = 25,
         lengthMenu = list(c(25, 50, 100, 500, -1), c("25", "50", "100", "500", "All")),
-        scrollX = TRUE,
         order = list(list(col0("Pair score"), "desc"), list(col0("Gene"), "asc"),
                      list(col0("TE insertion"), "asc")),
         # Large-table performance: deferRender skips per-row work until a
@@ -780,7 +799,7 @@ widget <- DT::datatable(
                 "Pair score", "Shape score", "CR reads", "SJ reads", "Samples", "Mean count",
                 "Chimera-specific reads", "Antisense on gene exons"), colnames(df)))),
             list(targets = "_all", render = DT::JS(
-                "function(d, t, r, m) { return t === 'display' ? window.TEPIPE.cell(m.col, d) : d; }"))
+                "function(d, t, r, m) { return t === 'display' ? window.TEPIPE.cell(m.col, d, r) : d; }"))
         ),
         dom = "Blfrtip",
         buttons = buttons
@@ -814,7 +833,9 @@ legend <- htmltools::div(
         "matrix row, mean over samples: the whole transcript model, so it includes",
         "reads on the gene's own exons. Chimera-specific reads counts only",
         "fragments spliced across one of the chimera's new junctions, which only",
-        "the chimera can produce.",
+        "chimeras with that junction can produce. A read counts for every row",
+        "that has its junction (marked \"shared\"), while salmon gives it to one,",
+        "so a shared row can show more chimera-specific reads than its mean count.",
         "Gene, TE and Shape locus are ready to paste into IGV."),
     htmltools::div(htmltools::strong("Acronyms:"), "TE = transposable element; cr =",
         "chimeric-reads screen (STAR), sj = SJ.out.tab screen (STAR), assembly =",
@@ -865,7 +886,8 @@ table.dataTable thead input, table.dataTable thead select { font: inherit; font-
   border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--fg); }
 .dataTables_wrapper .dataTables_info, .dataTables_wrapper .dataTables_length,
 .dataTables_wrapper .dataTables_filter { color: var(--muted) !important; font-size: 13px; }
-.dataTables_wrapper .dataTables_scroll { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); overflow: hidden; }
+.tp-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); margin: 6px 0; }
+table.dataTable.tp-table { width: auto !important; margin: 0 !important; }
 table.dataTable { border-collapse: collapse !important; font-size: 13px; background: var(--panel); }
 table.dataTable thead th { background: var(--panel); color: var(--muted); font-size: 12px; font-weight: 600;
   border-bottom: 1px solid var(--line) !important; padding: 8px 10px !important; white-space: nowrap; }
@@ -884,6 +906,8 @@ tr.tp-kid td.tp-toggle { cursor: default; }
 .tp-mono { font-family: var(--mono); font-size: 12px; }
 .tp-gene { font-weight: 600; }
 .tp-muted { color: var(--muted); font-style: italic; }
+.tp-shared { display: inline-block; font-size: 10px; padding: 0 6px; margin-right: 4px; border-radius: 999px;
+  background: var(--out-soft); color: var(--out); font-weight: 600; cursor: help; }
 .dataTables_wrapper .dataTables_paginate .paginate_button { color: var(--fg) !important; border-radius: 6px; }
 .dataTables_wrapper .dataTables_paginate .paginate_button.current { background: var(--accent-soft) !important;
   color: var(--accent) !important; border: 1px solid var(--accent) !important; }

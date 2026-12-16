@@ -19,7 +19,7 @@ fragments on the model's strand; "no": either strand.
 Writes --out: feature, fragments, splice_fragments (every chimera /
 TE-transcript feature of --targets, 0 included). splice_fragments counts only
 the fragments with a read spliced across one of the model's new junctions:
-those only the chimera can produce, unlike a fragment that merely overlaps a
+those only chimeras with that junction can produce, unlike a fragment that merely overlaps a
 new stretch (pre-mRNA running into an intron, the TE copy's own
 transcription, an annotated isoform's end running past its exon). A model
 with no new junction (an extension, a retained intron) gets 0 there.

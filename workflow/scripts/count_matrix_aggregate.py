@@ -27,7 +27,7 @@ Writes:
               fragments that only overlap a new stretch: pre-mRNA, the TE
               copy's own transcription, an annotated isoform's end
   --out-specific  the same rows: fragments with a read spliced across one of
-              the row's new junctions, which only the chimera can produce
+              the row's new junctions, which only chimeras with that junction can produce
               (0 for a row with no new junction: see new_splices)
   --features  one row per matrix row, in the same order:
               feature, kind (gene | chimera | te_transcript | te),
@@ -66,7 +66,10 @@ Writes:
               mean_chimera_specific_reads (--out-specific, mean over samples;
               empty without a row or a new splice) and
               shares_model_with (the other CHIM: rows its models also count
-              towards, ","-joined; "." none), antisense_overlap_frac,
+              towards, ","-joined; "." none), junction_shared_with (the
+              other rows with one of its new junctions: a read across it
+              counts for each of them in --out-specific, while salmon gives
+              it to one; ","-joined, "." none), antisense_overlap_frac,
               model_locus (chr:start-end spanning its models, 1-based) and
               evidence_locus (spanning its own junctions and assembled
               transcripts, for every shape: the locus of shapes with no
@@ -193,14 +196,25 @@ def main():
     # models). A row with none (an extension, a retained intron) has no read
     # only it can produce: no chimera-specific count.
     n_new = {}
+    # rows that have one of this row's new junctions: a read across it counts
+    # for each of them in --out-specific (salmon gives it to one)
+    junction_shared = {}
     if a.parts and a.models:
         pm = pd.read_csv(a.models, sep="\t", dtype=str)
         pm["feature"] = ["TETX:" + k[1] if k[0] == "." else "CHIM:" + chimera_id(*k) for k in zip(
             pm.gene_id, pm.te_id, pm.chimera_type, pm.chimera_status, pm.replaces_gene_exons)]
-        pj = pd.read_csv(a.parts, sep="\t", dtype=str).set_index("model_id").junctions
+        parts = pd.read_csv(a.parts, sep="\t", dtype=str).set_index("model_id")
+        pj, pc = parts.junctions, parts.chrom
+        by_j = {}
         for f, mids in pm.groupby("feature").model_id:
-            n_new[f] = len({j for mid in mids for j in str(pj.get(mid, ".")).split(",")
-                            if j not in (".", "nan")})
+            js = {(pc.get(mid), j) for mid in mids for j in str(pj.get(mid, ".")).split(",")
+                  if j not in (".", "nan")}
+            n_new[f] = len(js)
+            for j in js:
+                by_j.setdefault(j, set()).add(f)
+        for fs in by_j.values():
+            for f in fs:
+                junction_shared.setdefault(f, set()).update(fs - {f})
         info["new_splices"] = info.feature.map(n_new).fillna(".").map(
             lambda v: v if v == "." else str(int(v)))
     nv = sp = None
@@ -268,6 +282,8 @@ def main():
                     shared.setdefault(f, set()).update(fs - {f})
         shp["shares_model_with"] = [",".join(sorted(shared[f])) if f in shared else "."
                                     for f in shp.feature]
+        shp["junction_shared_with"] = [",".join(sorted(junction_shared[f])) if junction_shared.get(f)
+                                       else "." for f in shp.feature]
         shp["antisense_overlap_frac"] = shp.feature.map(
             info.set_index("feature").antisense_overlap_frac)
         if "model_locus" not in shp:
