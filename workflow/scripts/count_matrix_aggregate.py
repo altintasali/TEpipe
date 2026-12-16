@@ -23,7 +23,12 @@ Writes:
               [:replaces_exons|:keeps_exons], status novel, extended or
               antisense), TE transcripts (TETX:<te_id>), TE loci
   --out-novel chimera / TE-transcript feature x sample: fragments touching
-              the row's new part only (integers; same row order)
+              the row's new part only (integers; same row order). Includes
+              fragments that only overlap a new stretch: pre-mRNA, the TE
+              copy's own transcription, an annotated isoform's end
+  --out-specific  the same rows: fragments with a read spliced across one of
+              the row's new junctions, which only the chimera can produce
+              (0 for a row with no new junction: see new_splices)
   --features  one row per matrix row, in the same order:
               feature, kind (gene | chimera | te_transcript | te),
               novel_bp and novel_fraction (chimera / TE-transcript rows:
@@ -48,12 +53,18 @@ Writes:
               te_mappability_bin, found_by, n_screens, shape_found_by and
               evidence_score for
               the row ("." where they do not apply).
+              new_splices (chimera / TE-transcript rows with --parts: how
+              many of the row's junctions no GENCODE transcript of the gene
+              has; 0 = no chimera-specific read is possible).
               A separate table so the matrix stays numeric: join on feature.
   --out-shapes every candidates.tsv.gz shape (gene_id, te_id, chimera_type,
               chimera_status, replaces_gene_exons) with its matrix row
               (feature, "." for none), reason (count_matrix_reference.py
               shape_status.tsv: modelled or why not), mean_count and
-              mean_novel_reads (over the samples; empty without a row) and
+              new_splices (the row's new junctions), mean_novel_reads
+              (--out-novel, mean over samples) and
+              mean_chimera_specific_reads (--out-specific, mean over samples;
+              empty without a row or a new splice) and
               shares_model_with (the other CHIM: rows its models also count
               towards, ","-joined; "." none), antisense_overlap_frac,
               model_locus (chr:start-end spanning its models, 1-based) and
@@ -153,6 +164,8 @@ def main():
     ap.add_argument("--novel-reads", nargs="+",
                     help="count_matrix_novel_reads.py output, one per sample (--samples order)")
     ap.add_argument("--out-novel", help="fragments on the chimera rows' new parts")
+    ap.add_argument("--out-specific", help="fragments spliced across the rows' new junctions")
+    ap.add_argument("--parts", help="count_matrix_reference.py novel_parts.tsv (new junctions per model)")
     ap.add_argument("--shape-status", help="count_matrix_reference.py shape_status.tsv")
     ap.add_argument("--out-shapes", help="per candidate shape: matrix row, counts, reason")
     a = ap.parse_args()
@@ -176,6 +189,21 @@ def main():
     info = info.sort_values("kind", key=lambda s: s.map(order), kind="stable")
     info = annotate(info, a)
 
+    # new junctions per chimera / TE-transcript row (distinct, over its
+    # models). A row with none (an extension, a retained intron) has no read
+    # only it can produce: no chimera-specific count.
+    n_new = {}
+    if a.parts and a.models:
+        pm = pd.read_csv(a.models, sep="\t", dtype=str)
+        pm["feature"] = ["TETX:" + k[1] if k[0] == "." else "CHIM:" + chimera_id(*k) for k in zip(
+            pm.gene_id, pm.te_id, pm.chimera_type, pm.chimera_status, pm.replaces_gene_exons)]
+        pj = pd.read_csv(a.parts, sep="\t", dtype=str).set_index("model_id").junctions
+        for f, mids in pm.groupby("feature").model_id:
+            n_new[f] = len({j for mid in mids for j in str(pj.get(mid, ".")).split(",")
+                            if j not in (".", "nan")})
+        info["new_splices"] = info.feature.map(n_new).fillna(".").map(
+            lambda v: v if v == "." else str(int(v)))
+    nv = sp = None
     cols = {}
     by_kind = {}
     for s, q in zip(a.samples, a.quant):
@@ -193,11 +221,18 @@ def main():
         if len(a.novel_reads) != len(a.samples):
             sys.exit("--novel-reads and --samples differ in length")
         rows = info.feature[info.kind.isin(["chimera", "te_transcript"])]
-        nv = pd.DataFrame({s: pd.read_csv(p, sep="\t", index_col=0).fragments
-                           for s, p in zip(a.samples, a.novel_reads)}).reindex(rows).fillna(0).astype(int)
+        nr = {s: pd.read_csv(p, sep="\t", index_col=0) for s, p in zip(a.samples, a.novel_reads)}
+        nv = pd.DataFrame({s: t.fragments for s, t in nr.items()}).reindex(rows).fillna(0).astype(int)
         nv.index.name = "feature"
         with open_write(a.out_novel) as fh:
             nv.to_csv(fh, sep="\t")
+        sp = None
+        if all("splice_fragments" in t for t in nr.values()):
+            sp = pd.DataFrame({s: t.splice_fragments for s, t in nr.items()}).reindex(rows).fillna(0).astype(int)
+            sp.index.name = "feature"
+            if a.out_specific:
+                with open_write(a.out_specific) as fh:
+                    sp.to_csv(fh, sep="\t")
     with open_write(a.features) as fh:
         info.to_csv(fh, sep="\t", index=False)
     if a.shape_status and a.out_shapes:
@@ -211,7 +246,11 @@ def main():
             "te_subfamily": tx.te_subfamily.values, "te_family": tx.te_family.values,
             "te_class": tx.te_class.values})], ignore_index=True)
         shp["mean_count"] = shp.feature.map(m.mean(axis=1).round(1))
-        shp["mean_novel_reads"] = shp.feature.map(nv.mean(axis=1).round(1)) if a.novel_reads else None
+        n_sp = shp.feature.map(n_new)
+        shp["new_splices"] = [("." if pd.isna(v) else str(int(v))) for v in n_sp]
+        shp["mean_novel_reads"] = shp.feature.map(nv.mean(axis=1).round(1)) if nv is not None else None
+        shp["mean_chimera_specific_reads"] = (shp.feature.map(sp.mean(axis=1).round(1)).where(n_sp > 0)
+                                              if sp is not None else None)
         shared = {}
         if a.models:
             mm = pd.read_csv(a.models, sep="\t", dtype=str)

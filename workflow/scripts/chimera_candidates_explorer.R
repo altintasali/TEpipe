@@ -448,7 +448,10 @@ if (have_cm) {
     cm_status <- ifelse(is.na(lab), ".", lab)
     cm_row <- ifelse(is.na(i), ".", shp$feature[i])
     cm_mean <- num_or_na(shp$mean_count[i])
-    cm_novel <- num_or_na(shp$mean_novel_reads[i])
+    # -1: the shape has no new splice, so no read only it can produce
+    if (!"new_splices" %in% names(shp)) shp$new_splices <- "."
+    cm_novel <- ifelse(shp$new_splices[i] %in% "0", -1,
+                       num_or_na(shp$mean_chimera_specific_reads[i]))
     cm_anti <- num_or_na(shp$antisense_overlap_frac[i])
     cm_shared <- ifelse(is.na(i), ".", shp$shares_model_with[i])
     # the model's span; for a shape with no model, its own evidence's
@@ -460,7 +463,7 @@ extra <- data.frame(
     "Samples" = pmax(df[["CR samples"]], df[["SJ samples"]], na.rm = TRUE),
     "Count matrix" = cm_status,
     "Mean count" = cm_mean,
-    "New-part reads" = cm_novel,
+    "Chimera-specific reads" = cm_novel,
     "Antisense on gene exons" = cm_anti,
     "Shape locus" = cm_locus,
     "Matrix row" = cm_row,
@@ -482,11 +485,15 @@ descriptions <- c(descriptions,
     "Mean count" = paste(
         "Salmon count of the shape's matrix row, mean over samples. Long",
         "models (extended shapes) carry the gene's body and its reads; compare",
-        "New-part reads."),
-    "New-part reads" = paste(
-        "Fragments touching the model's new part (TE exon, extension, new",
-        "splice), mean over samples (chimera_novel_reads_matrix.tsv.gz).",
-        "Shapes sharing a TE exon get similar values."),
+        "Chimera-specific reads."),
+    "Chimera-specific reads" = paste(
+        "Reads only the chimera can produce: fragments with a read spliced across",
+        "one of its new junctions (the TE-gene splice, or a splice the gene's",
+        "annotation does not have), mean over samples",
+        "(chimera_specific_reads_matrix.tsv.gz). Direct evidence the chimera is",
+        "expressed. \"no new splice\": the shape adds no junction (an extension,",
+        "a retained intron), so its reads cannot be told from pre-mRNA or the",
+        "TE's own transcription."),
     "Antisense on gene exons" = paste(
         "Antisense shapes: share of the model's exonic bases on the gene's",
         "exons. On an unstranded library those reads cannot be told from the",
@@ -523,7 +530,9 @@ if (!is.null(tetx) && nrow(tetx) > 0) {
     tx[["Replaces exons"]] <- "."
     tx[["Count matrix"]] <- "in matrix"
     tx[["Mean count"]] <- num_or_na(tetx$mean_count)
-    tx[["New-part reads"]] <- num_or_na(tetx$mean_novel_reads)
+    if (!"new_splices" %in% names(tetx)) tetx$new_splices <- rep(".", nrow(tetx))
+    tx[["Chimera-specific reads"]] <- ifelse(tetx$new_splices %in% "0", -1,
+                                            num_or_na(tetx$mean_chimera_specific_reads))
     tx[["Shape locus"]] <- tetx$model_locus
     tx[["Matrix row"]] <- tetx$feature
     tx[["Shares model with"]] <- "."
@@ -591,12 +600,12 @@ col0 <- function(name) which(colnames(df) == name) - 1L
 compact <- c(" ", "Gene", "TE insertion", "TE subfamily", "TE class", "TE position",
              "Pair score", "Shapes", "Type", "Status", "Replaces exons", "Shape score",
              "Shape found by", "CR reads", "SJ reads", "Samples", "Count matrix",
-             "Mean count", "New-part reads", "Antisense on gene exons", "Shape locus")
+             "Mean count", "Chimera-specific reads", "Antisense on gene exons", "Shape locus")
 always_hidden <- c("gene_id", "Screen evidence flags", "Screen evidence count",
                    "Corroboration flags", "Corroboration count",
                    ".pair", ".rank", ".folded")
 if (!have_cm) {
-    always_hidden <- c(always_hidden, "Count matrix", "Mean count", "New-part reads",
+    always_hidden <- c(always_hidden, "Count matrix", "Mean count", "Chimera-specific reads",
                        "Antisense on gene exons", "Shape locus", "Matrix row",
                        "Shares model with")
 }
@@ -627,7 +636,7 @@ js_cfg <- paste0(js_cfg, sprintf("
   T.cell = function(c, v) {
     if (v === null || v === undefined || v === '' || v === 'NA') return '';
     if (num2.indexOf(c) >= 0) return fmt(v, 2);
-    if (num1.indexOf(c) >= 0) return fmt(v, 1);
+    if (num1.indexOf(c) >= 0) return v < 0 ? '<span class=\"tp-muted\">no new splice</span>' : fmt(v, 1);
     if (ints.indexOf(c) >= 0) return fmt(v, 0);
     if (pct.indexOf(c) >= 0) return Math.round(100 * v) + '%%';
     if (pill.indexOf(c) >= 0) {
@@ -641,7 +650,7 @@ js_cfg <- paste0(js_cfg, sprintf("
 })(window.TEPIPE);",
     cols_js(c("Pair score", "Shape score", "TE mappability", "SJ unique fraction",
               "Assembly TE vs intron depth")),
-    cols_js(c("Mean count", "New-part reads", "TElocal reads", "Assembly reads")),
+    cols_js(c("Mean count", "Chimera-specific reads", "TElocal reads", "Assembly reads")),
     cols_js(c("CR reads", "SJ reads", "CR events", "SJ events", "Distance")),
     cols_js("Antisense on gene exons"),
     cols_js("Count matrix"),
@@ -663,9 +672,13 @@ function esc(v) {
 }
 function kidRows(p) {
   var vis = table.columns().visible().toArray();
+  // each column's own classes (right-aligned numbers, the toggle column), so
+  // the folded rows line up with the pair's line
+  var cls = table.settings()[0].aoColumns.map(function(col) { return col.sClass || ''; });
   return (T.kids[p] || []).map(function(r) {
     var tr = $('<tr class=\"tp-kid\"></tr>');
-    for (var c = 0; c < r.length; c++) if (vis[c]) tr.append($('<td></td>').html(c === T.toggleCol ? '' : T.cell(c, r[c])));
+    for (var c = 0; c < r.length; c++) if (vis[c]) tr.append($('<td></td>').addClass(cls[c])
+      .html(c === T.toggleCol ? '<span class=\"tp-branch\">\u2514</span>' : T.cell(c, r[c])));
     return tr;
   });
 }
@@ -708,8 +721,9 @@ table.on('draw', function() {
 });
 ")
 
-# copy / CSV / Excel: what the table shows, or every shape when the export
-# switch says so (the folded shapes are added for the export, then removed)
+# copy / CSV / Excel: the lines the filters keep, or every shape when the
+# export switch says so (the folded shapes are added for the export, then
+# removed)
 export_btn <- function(kind) {
     list(extend = kind, exportOptions = list(columns = ":not(.tp-helper)"),
          action = DT::JS(sprintf(
@@ -764,7 +778,7 @@ widget <- DT::datatable(
             list(className = "tp-toggle", orderable = FALSE, searchable = FALSE, targets = col0(" ")),
             list(className = "dt-right", targets = idx(intersect(c(
                 "Pair score", "Shape score", "CR reads", "SJ reads", "Samples", "Mean count",
-                "New-part reads", "Antisense on gene exons"), colnames(df)))),
+                "Chimera-specific reads", "Antisense on gene exons"), colnames(df)))),
             list(targets = "_all", render = DT::JS(
                 "function(d, t, r, m) { return t === 'display' ? window.TEPIPE.cell(m.col, d) : d; }"))
         ),
@@ -797,8 +811,11 @@ legend <- htmltools::div(
         "junctions do not make a full exon chain).") else
         "not run in this pipeline run (count_matrix.enabled: false)."),
     htmltools::div(htmltools::strong("Mean count"), "is the salmon count of the shape's",
-        "matrix row, mean over samples; New-part reads counts only fragments on",
-        "its new part. Gene, TE and Shape locus are ready to paste into IGV."),
+        "matrix row, mean over samples: the whole transcript model, so it includes",
+        "reads on the gene's own exons. Chimera-specific reads counts only",
+        "fragments spliced across one of the chimera's new junctions, which only",
+        "the chimera can produce.",
+        "Gene, TE and Shape locus are ready to paste into IGV."),
     htmltools::div(htmltools::strong("Acronyms:"), "TE = transposable element; cr =",
         "chimeric-reads screen (STAR), sj = SJ.out.tab screen (STAR), assembly =",
         "StringTie screen.")
@@ -859,11 +876,14 @@ table.dataTable tbody tr { background: var(--panel) !important; color: var(--fg)
 table.dataTable.hover tbody tr:hover, table.dataTable tbody tr:hover > td { background: var(--line2) !important; }
 table.dataTable tbody tr.tp-kid td { background: var(--child) !important; }
 td.tp-toggle { cursor: pointer; color: var(--accent); font-weight: 600; }
+tr.tp-kid td.tp-toggle { cursor: default; }
+.tp-branch { color: var(--muted); font-weight: 400; padding-left: 4px; }
 .tp-pill { display: inline-block; font-size: 11px; padding: 1px 8px; border-radius: 999px; white-space: nowrap; }
 .tp-in { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .tp-out { background: var(--out-soft); color: var(--out); }
 .tp-mono { font-family: var(--mono); font-size: 12px; }
 .tp-gene { font-weight: 600; }
+.tp-muted { color: var(--muted); font-style: italic; }
 .dataTables_wrapper .dataTables_paginate .paginate_button { color: var(--fg) !important; border-radius: 6px; }
 .dataTables_wrapper .dataTables_paginate .paginate_button.current { background: var(--accent-soft) !important;
   color: var(--accent) !important; border: 1px solid var(--accent) !important; }

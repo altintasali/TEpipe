@@ -16,8 +16,13 @@ fragment is counted once per row however many of its reads or the row's
 models it touches. Stranded libraries (--library forward | reverse): only
 fragments on the model's strand; "no": either strand.
 
-Writes --out: feature, fragments (every chimera / TE-transcript feature of
---targets, 0 included).
+Writes --out: feature, fragments, splice_fragments (every chimera /
+TE-transcript feature of --targets, 0 included). splice_fragments counts only
+the fragments with a read spliced across one of the model's new junctions:
+those only the chimera can produce, unlike a fragment that merely overlaps a
+new stretch (pre-mRNA running into an intron, the TE copy's own
+transcription, an annotated isoform's end running past its exon). A model
+with no new junction (an extension, a retained intron) gets 0 there.
 """
 import argparse
 import collections
@@ -72,6 +77,7 @@ def main():
     parts = pd.read_csv(a.parts, sep="\t", dtype=str)
 
     frags = collections.defaultdict(set)
+    spliced = collections.defaultdict(set)
     bam = pysam.AlignmentFile(a.bam)
     chroms = set(bam.references)
 
@@ -84,7 +90,7 @@ def main():
         fs = feats_of.get(r.model_id)
         if not fs or r.chrom not in chroms:
             continue
-        hit = set()
+        hit, jhit = set(), set()
         for s, e in parse(r.segments):
             for read in bam.fetch(r.chrom, s, e):
                 if keep(read, r.strand) and any(bs < e and be > s for bs, be in read.get_blocks()):
@@ -92,14 +98,16 @@ def main():
         for js, je in parse(r.junctions):
             for read in bam.fetch(r.chrom, js - 1, js):
                 if keep(read, r.strand) and (js, je) in introns(read):
-                    hit.add(read.query_name)
+                    jhit.add(read.query_name)
+        hit |= jhit
         for f in fs:
             frags[f] |= hit
+            spliced[f] |= jhit
 
     with open(a.out, "w") as out:
-        out.write("feature\tfragments\n")
+        out.write("feature\tfragments\tsplice_fragments\n")
         for f in features:
-            out.write(f"{f}\t{len(frags.get(f, ()))}\n")
+            out.write(f"{f}\t{len(frags.get(f, ()))}\t{len(spliced.get(f, ()))}\n")
 
 
 if __name__ == "__main__":

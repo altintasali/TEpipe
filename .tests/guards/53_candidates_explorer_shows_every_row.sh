@@ -320,7 +320,7 @@ fi
 # TE-initiated transcript with no gene.
 if [ "$FAIL" = 0 ]; then
   {
-    printf 'gene_id\tte_id\tchimera_type\tchimera_status\treplaces_gene_exons\tfeature\treason\tmean_count\tmean_novel_reads\tshares_model_with\tantisense_overlap_frac\tmodel_locus\tte_subfamily\tte_family\tte_class\n'
+    printf 'gene_id\tte_id\tchimera_type\tchimera_status\treplaces_gene_exons\tfeature\treason\tmean_count\tmean_chimera_specific_reads\tshares_model_with\tantisense_overlap_frac\tmodel_locus\tte_subfamily\tte_family\tte_class\n'
     printf 'ENSMUSG00000057666\tL1PA2_dup1\t.\t.\t.\tCHIM:x\tmodelled\t512.5\t40.2\t.\t.\tchr1:1001-2400\t\t\t\n'
     printf 'ENSMUSG99999999999\tAluY_dup9\t.\t.\t.\t.\tannotated\t.\t.\t.\t.\t.\t\t\t\n'
     printf '.\tL1PA2_dup1\tte_initiated\tnovel\t.\tTETX:L1PA2_dup1\tmodelled\t9.5\t3.0\t.\t.\tchr1:2101-9000\tL1PA2\tL1\tLINE\n'
@@ -336,7 +336,7 @@ if [ "$FAIL" = 0 ]; then
     grep -q "3 pairs, 3 shapes" "$T/exp/log_cm" \
       || { echo "ERROR: expected 3 lines (2 pairs + 1 TE transcript):"; cat "$T/exp/log_cm"; FAIL=1; }
     for want in '"in matrix"' '"annotated"' '"(no gene)"' 'chr1:1001-2400' 'chr1:2101-9000' \
-                'window.TEPIPE' '"Count matrix"' '"Mean count"' '"New-part reads"' '"Shape locus"' \
+                'window.TEPIPE' '"Count matrix"' '"Mean count"' '"Chimera-specific reads"' '"Shape locus"' \
                 'One line per shape' 'More details' 'Export: lines shown'; do
       grep -qF "$want" "$T/exp/out_cm.html" || { echo "ERROR: $want missing from the count-matrix explorer"; FAIL=1; }
     done

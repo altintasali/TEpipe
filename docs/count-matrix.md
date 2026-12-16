@@ -22,8 +22,9 @@ Output, in `results/count_matrix/`:
 |---|---|
 | `counts_matrix.tsv.gz` | one row per gene, chimera shape, TE-initiated transcript and TE copy; one column per sample |
 | `features.tsv.gz` | what each row is (below) |
-| `chimera_novel_reads_matrix.tsv.gz` | for the chimera and TETX rows, only the fragments touching the new part |
-| `candidate_shapes.tsv.gz` | every shape in `results/chimera/candidates.tsv.gz` (and every TETX row): its matrix row, or why it has none (`annotated`, `antisense_not_te_initiated`, `no_assembled_transcript`, `below_min_samples`, `no_model`), its mean count and new-part reads, the rows it shares a model with, and the model's locus. The candidates explorer reads it |
+| `chimera_novel_reads_matrix.tsv.gz` | for the chimera and TETX rows, only the fragments touching the new part. Includes fragments that only overlap a new stretch: pre-mRNA, the TE copy's own transcription |
+| `chimera_specific_reads_matrix.tsv.gz` | the same rows: only fragments spliced across one of the row's new junctions, which only the chimera can produce. 0 for rows with no new junction (`new_splices` 0 in `features.tsv.gz`: extensions, retained introns) |
+| `candidate_shapes.tsv.gz` | every shape in `results/chimera/candidates.tsv.gz` (and every TETX row): its matrix row, or why it has none (`annotated`, `antisense_not_te_initiated`, `no_assembled_transcript`, `below_min_samples`, `no_model`), its mean count, its reads over the new part and its chimera-specific reads, the rows it shares a model with, and the model's locus. The candidates explorer reads it |
 | `reference/chimera_models.bed` | the transcript models as BED12 (name `<row>\|<model_id>`), for IGV |
 
 ## Rows
@@ -61,7 +62,13 @@ exons (`novel_fraction` in `features.tsv.gz`; the median is 7-36% depending on
 the type), so its count can change because the gene changes, not the chimera.
 `chimera_novel_reads_matrix.tsv.gz` has, for the same rows, only the
 fragments touching the new part (the TE exon, an extension, a retained intron
-or a new splice), which the gene's annotated transcripts cannot explain.
+or a new splice), which the gene's annotated transcripts cannot explain. Not
+all of them are the chimera's: a fragment that only overlaps a new stretch can
+be pre-mRNA running into an intron or the TE copy's own transcription.
+`chimera_specific_reads_matrix.tsv.gz` keeps only the fragments spliced across
+a new junction, which only the chimera can produce: fewer reads, but no
+pre-mRNA or TE background. Rows with no new junction (`new_splices` 0) have
+none.
 
 - *Does the chimera change?* Test `chimera_novel_reads_matrix.tsv.gz`
   (DESeq2 or edgeR, `~ group`), with size factors or library sizes from the

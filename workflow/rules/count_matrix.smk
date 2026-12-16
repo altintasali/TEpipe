@@ -21,7 +21,7 @@
 #                            model's new part (TE exon, extension, retained
 #                            intron, new splice), from the genome BAM
 #   count_matrix_aggregate   feature x sample matrix + feature table, and the
-#                            new-part matrix for the chimera rows
+#                            chimera-specific reads (new part) for the chimera rows
 #
 # Reads that fit no target (intronic, intergenic outside TE loci) are not
 # counted. Needs the chimera candidates table, so it is skipped (with a
@@ -312,10 +312,12 @@ rule count_matrix_aggregate:
         gene_names="results/reference/gene_id_to_name.tsv.gz",
         quant=expand("results/count_matrix/salmon/{sample}/quant.sf", sample=SAMPLES),
         novel=expand("results/count_matrix/novel_reads/{sample}.tsv", sample=SAMPLES),
+        parts=f"{COUNT_MATRIX_REF}/novel_parts.tsv",
     output:
         matrix="results/count_matrix/counts_matrix.tsv.gz",
         features="results/count_matrix/features.tsv.gz",
         novel="results/count_matrix/chimera_novel_reads_matrix.tsv.gz",
+        specific="results/count_matrix/chimera_specific_reads_matrix.tsv.gz",
         shapes="results/count_matrix/candidate_shapes.tsv.gz",
     params:
         samples=SAMPLES,
@@ -333,5 +335,6 @@ rule count_matrix_aggregate:
         "--models {input.models} --candidates {input.candidates} "
         "--gene-names {input.gene_names} --novel-reads {input.novel} "
         "--out {output.matrix} --features {output.features} "
-        "--out-novel {output.novel} --shape-status {input.shape_status} "
+        "--out-novel {output.novel} --out-specific {output.specific} --parts {input.parts} "
+        "--shape-status {input.shape_status} "
         "--out-shapes {output.shapes} > {log} 2>&1"
