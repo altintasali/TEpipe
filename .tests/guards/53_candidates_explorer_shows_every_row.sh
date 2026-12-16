@@ -336,7 +336,7 @@ if [ "$FAIL" = 0 ]; then
     grep -q "3 pairs, 3 shapes" "$T/exp/log_cm" \
       || { echo "ERROR: expected 3 lines (2 pairs + 1 TE transcript):"; cat "$T/exp/log_cm"; FAIL=1; }
     for want in '"in matrix"' '"annotated"' '"(no gene)"' 'chr1:1001-2400' 'chr1:2101-9000' \
-                'window.TEPIPE' '"Count matrix"' '"Mean count"' '"Chimera-specific reads"' '"Shape locus"' \
+                'window.TEPIPE' '"Count matrix"' '"Mean count"' '"Chimera-specific reads"' '"Chimera cluster"' '"Shape locus"' \
                 'One line per shape' 'More details' 'Export: lines shown'; do
       grep -qF "$want" "$T/exp/out_cm.html" || { echo "ERROR: $want missing from the count-matrix explorer"; FAIL=1; }
     done

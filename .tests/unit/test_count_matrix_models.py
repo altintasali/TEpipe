@@ -110,6 +110,10 @@ def test_a_model_with_two_shapes_counts_for_each(tmp_path):
     assert m.loc[a, "S1"] == m.loc[b, "S1"] == 10
     assert f.loc[a, "n_shared_targets"] == f.loc[b, "n_shared_targets"] == "1"
     assert f.loc[feat("T1", "te_intron_retained", "novel", "no"), "n_shared_targets"] == "0"
+    # one model, two shapes: one chimera cluster; an unlinked row has its own
+    t1 = feat("T1", "te_intron_retained", "novel", "no")
+    assert f.loc[a, "chimera_cluster"] == f.loc[b, "chimera_cluster"] != f.loc[t1, "chimera_cluster"]
+    assert f.loc[t1, "chimera_cluster"].startswith("CC")
 
 
 def test_antisense_overlap_frac(tmp_path):

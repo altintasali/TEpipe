@@ -24,7 +24,7 @@ Output, in `results/count_matrix/`:
 | `features.tsv.gz` | what each row is (below) |
 | `chimera_novel_reads_matrix.tsv.gz` | for the chimera and TETX rows, only the fragments touching the new part. Includes fragments that only overlap a new stretch: pre-mRNA, the TE copy's own transcription |
 | `chimera_specific_reads_matrix.tsv.gz` | the same rows: only fragments spliced across one of the row's new junctions, which only chimeras with that junction can produce. A fragment counts for every row with its junction (`junction_shared_with` in `candidate_shapes.tsv.gz`). 0 for rows with no new junction (`new_splices` 0 in `features.tsv.gz`: extensions, retained introns) |
-| `candidate_shapes.tsv.gz` | every shape in `results/chimera/candidates.tsv.gz` (and every TETX row): its matrix row, or why it has none (`annotated`, `antisense_not_te_initiated`, `no_assembled_transcript`, `below_min_samples`, `no_model`), its mean count, its reads over the new part and its chimera-specific reads, the rows it shares a model or a new junction with, and the model's locus. The candidates explorer reads it |
+| `candidate_shapes.tsv.gz` | every shape in `results/chimera/candidates.tsv.gz` (and every TETX row): its matrix row, or why it has none (`annotated`, `antisense_not_te_initiated`, `no_assembled_transcript`, `below_min_samples`, `no_model`), its mean count, its reads over the new part and its chimera-specific reads, the rows it shares a model or a new junction with, its `chimera_cluster`, and the model's locus. The candidates explorer reads it |
 | `reference/chimera_models.bed` | the transcript models as BED12 (name `<row>\|<model_id>`), for IGV |
 
 ## Rows
@@ -72,6 +72,11 @@ reads, but no pre-mRNA or TE background. Rows with no new junction
 junction, while salmon gives it to one transcript; so a row whose junction is
 also in another row (`junction_shared_with`) can have more chimera-specific
 reads than salmon reads, and the two rows are not independent tests.
+`chimera_cluster` (in `features.tsv.gz` and `candidate_shapes.tsv.gz`) links
+rows that share a new junction or a transcript model, through chains: likely
+the same chimeric RNA seen as different shapes. Test rows as they are, but
+count significant rows once per cluster (for example, report the row with the
+lowest FDR and list the others under it).
 
 - *Does the chimera change?* Test `chimera_novel_reads_matrix.tsv.gz`
   (DESeq2 or edgeR, `~ group`), with size factors or library sizes from the

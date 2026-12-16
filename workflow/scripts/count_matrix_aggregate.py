@@ -56,6 +56,10 @@ Writes:
               new_splices (chimera / TE-transcript rows with --parts: how
               many of the row's junctions no GENCODE transcript of the gene
               has; 0 = no chimera-specific read is possible).
+              chimera_cluster (chimera / TE-transcript rows: CC000001, ...;
+              rows linked by a shared model or a shared new junction, through
+              chains, share an id: likely the same chimeric RNA, resting on
+              the same reads, so count significant rows once per cluster).
               A separate table so the matrix stays numeric: join on feature.
   --out-shapes every candidates.tsv.gz shape (gene_id, te_id, chimera_type,
               chimera_status, replaces_gene_exons) with its matrix row
@@ -69,7 +73,8 @@ Writes:
               towards, ","-joined; "." none), junction_shared_with (the
               other rows with one of its new junctions: a read across it
               counts for each of them in --out-specific, while salmon gives
-              it to one; ","-joined, "." none), antisense_overlap_frac,
+              it to one; ","-joined, "." none), chimera_cluster (as in
+              --features), antisense_overlap_frac,
               model_locus (chr:start-end spanning its models, 1-based) and
               evidence_locus (spanning its own junctions and assembled
               transcripts, for every shape: the locus of shapes with no
@@ -154,6 +159,38 @@ def annotate(info, a):
     return info[cols].fillna(".")
 
 
+def chimera_clusters(info, t2f, junction_shared):
+    """Chimera and TE-transcript rows linked by a shared model (a target
+    counted towards both) or a shared new junction, followed through chains,
+    get one id (CC000001, ... in row order): rows that are likely the same
+    chimeric RNA and rest on the same reads. A row with no link is a cluster
+    of its own."""
+    rows = list(info.feature[info.kind.isin(["chimera", "te_transcript"])])
+    parent = {f: f for f in rows}
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def join(x, y):
+        if x in parent and y in parent:
+            parent[find(x)] = find(y)
+
+    ch = t2f[t2f.kind.isin(["chimera", "te_transcript"])]
+    for fs in ch.groupby("target_id").feature.agg(list):
+        for f in fs[1:]:
+            join(fs[0], f)
+    for f, others in junction_shared.items():
+        for o in others:
+            join(f, o)
+    ids = {}
+    for f in rows:
+        ids.setdefault(find(f), f"CC{len(ids) + 1:06d}")
+    return {f: ids[find(f)] for f in rows}
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--targets", required=True, help="count_matrix_reference.py targets.tsv")
@@ -217,6 +254,7 @@ def main():
                 junction_shared.setdefault(f, set()).update(fs - {f})
         info["new_splices"] = info.feature.map(n_new).fillna(".").map(
             lambda v: v if v == "." else str(int(v)))
+    info["chimera_cluster"] = info.feature.map(chimera_clusters(info, t2f, junction_shared)).fillna(".")
     nv = sp = None
     cols = {}
     by_kind = {}
@@ -282,6 +320,7 @@ def main():
                     shared.setdefault(f, set()).update(fs - {f})
         shp["shares_model_with"] = [",".join(sorted(shared[f])) if f in shared else "."
                                     for f in shp.feature]
+        shp["chimera_cluster"] = shp.feature.map(info.set_index("feature").chimera_cluster)
         shp["junction_shared_with"] = [",".join(sorted(junction_shared[f])) if junction_shared.get(f)
                                        else "." for f in shp.feature]
         shp["antisense_overlap_frac"] = shp.feature.map(

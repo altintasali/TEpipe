@@ -432,7 +432,7 @@ shape_key <- function(g, t, ty, st, r) paste(g, t, ty, st, r, sep = "\t")
 
 have_cm <- shapes_path != "-" && file.exists(shapes_path)
 cm_status <- rep(if (have_cm) "." else "not run", nrow(df))
-cm_row <- cm_locus <- cm_shared <- cm_jshared <- rep(".", nrow(df))
+cm_row <- cm_locus <- cm_shared <- cm_jshared <- cm_cluster <- rep(".", nrow(df))
 cm_mean <- cm_novel <- cm_anti <- rep(NA_real_, nrow(df))
 tetx <- NULL
 if (have_cm) {
@@ -456,6 +456,8 @@ if (have_cm) {
     cm_shared <- ifelse(is.na(i), ".", shp$shares_model_with[i])
     if (!"junction_shared_with" %in% names(shp)) shp$junction_shared_with <- "."
     cm_jshared <- ifelse(is.na(i), ".", shp$junction_shared_with[i])
+    if (!"chimera_cluster" %in% names(shp)) shp$chimera_cluster <- "."
+    cm_cluster <- ifelse(is.na(i), ".", shp$chimera_cluster[i])
     # the model's span; for a shape with no model, its own evidence's
     ev_locus <- if ("evidence_locus" %in% names(shp)) shp$evidence_locus[i] else rep(".", length(i))
     cm_locus <- ifelse(is.na(i), ".",
@@ -466,6 +468,7 @@ extra <- data.frame(
     "Count matrix" = cm_status,
     "Mean count" = cm_mean,
     "Chimera-specific reads" = cm_novel,
+    "Chimera cluster" = cm_cluster,
     "Antisense on gene exons" = cm_anti,
     "Shape locus" = cm_locus,
     "Matrix row" = cm_row,
@@ -499,6 +502,11 @@ descriptions <- c(descriptions,
         "TE's own transcription. \"shared\": another matrix row has one of these",
         "junctions too (Junction shared with); a read across it counts for each",
         "of them, while salmon (Mean count) gives it to one."),
+    "Chimera cluster" = paste(
+        "Matrix rows linked by a shared transcript model or a shared new",
+        "junction (through chains) share a cluster: likely the same chimeric",
+        "RNA, seen as different shapes, and resting on the same reads. Count",
+        "significant rows once per cluster. Filter on it to see the cluster."),
     "Antisense on gene exons" = paste(
         "Antisense shapes: share of the model's exonic bases on the gene's",
         "exons. On an unstranded library those reads cannot be told from the",
@@ -546,6 +554,8 @@ if (!is.null(tetx) && nrow(tetx) > 0) {
     tx[["Shares model with"]] <- "."
     if (!"junction_shared_with" %in% names(tetx)) tetx$junction_shared_with <- rep(".", nrow(tetx))
     tx[["Junction shared with"]] <- tetx$junction_shared_with
+    if (!"chimera_cluster" %in% names(tetx)) tetx$chimera_cluster <- rep(".", nrow(tetx))
+    tx[["Chimera cluster"]] <- tetx$chimera_cluster
     df <- rbind(df, tx)
 }
 
@@ -610,14 +620,15 @@ col0 <- function(name) which(colnames(df) == name) - 1L
 compact <- c(" ", "Gene", "TE insertion", "TE subfamily", "TE class", "TE position",
              "Pair score", "Shapes", "Type", "Status", "Replaces exons", "Shape score",
              "Shape found by", "CR reads", "SJ reads", "Samples", "Count matrix",
-             "Mean count", "Chimera-specific reads", "Antisense on gene exons", "Shape locus")
+             "Mean count", "Chimera-specific reads", "Chimera cluster", "Antisense on gene exons",
+             "Shape locus")
 always_hidden <- c("gene_id", "Screen evidence flags", "Screen evidence count",
                    "Corroboration flags", "Corroboration count",
                    ".pair", ".rank", ".folded")
 if (!have_cm) {
     always_hidden <- c(always_hidden, "Count matrix", "Mean count", "Chimera-specific reads",
                        "Antisense on gene exons", "Shape locus", "Matrix row",
-                       "Shares model with", "Junction shared with")
+                       "Shares model with", "Junction shared with", "Chimera cluster")
 }
 details <- setdiff(colnames(df), c(compact, always_hidden))
 idx <- function(names) vapply(names, col0, integer(1), USE.NAMES = FALSE)
@@ -652,7 +663,7 @@ js_cfg <- paste0(js_cfg, sprintf("
       if (!sh || sh === '.') return fmt(v, 1);
       var n = String(sh).split(',').length;
       return '<span class=\"tp-shared\" title=\"A junction of this shape is also in ' + n +
-        ' other matrix row' + (n > 1 ? 's' : '') + ' (Junction shared with): its reads count for each\">shared</span> ' + fmt(v, 1);
+        ' other matrix row' + (n > 1 ? 's' : '') + ' (Junction shared with; same Chimera cluster): its reads count for each\">shared</span> ' + fmt(v, 1);
     }
     if (ints.indexOf(c) >= 0) return fmt(v, 0);
     if (pct.indexOf(c) >= 0) return Math.round(100 * v) + '%%';
@@ -671,7 +682,7 @@ js_cfg <- paste0(js_cfg, sprintf("
     cols_js(c("CR reads", "SJ reads", "CR events", "SJ events", "Distance")),
     cols_js("Antisense on gene exons"),
     cols_js("Count matrix"),
-    cols_js(c("TE insertion", "Gene locus", "TE locus", "Shape locus", "Matrix row",
+    cols_js(c("TE insertion", "Gene locus", "TE locus", "Shape locus", "Matrix row", "Chimera cluster",
               "Found by", "Shape found by", "gene_id", "Assembly transcript IDs")),
     cols_js("Gene"), col0("Junction shared with"), col0("Chimera-specific reads")))
 
@@ -836,6 +847,8 @@ legend <- htmltools::div(
         "chimeras with that junction can produce. A read counts for every row",
         "that has its junction (marked \"shared\"), while salmon gives it to one,",
         "so a shared row can show more chimera-specific reads than its mean count.",
+        "Rows that share a junction or a model form one Chimera cluster: count",
+        "significant rows once per cluster.",
         "Gene, TE and Shape locus are ready to paste into IGV."),
     htmltools::div(htmltools::strong("Acronyms:"), "TE = transposable element; cr =",
         "chimeric-reads screen (STAR), sj = SJ.out.tab screen (STAR), assembly =",
