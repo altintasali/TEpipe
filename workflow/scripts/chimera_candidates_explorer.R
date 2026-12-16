@@ -199,6 +199,18 @@ score <- if ("evidence_score" %in% names(candidates)) {
     round(log2(reads + 1) + samples / 2 + 2 * grepl("assembly", candidates$found_by, fixed = TRUE), 2)
 }
 
+# CR/SJ values only where that screen found the shape: the candidates table has 0 for a screen
+# that did not, which read as "found in 0 samples" next to an assembly-only shape (no
+# shape_found_by column, from older runs: values kept as they are).
+shape_screens <- strsplit(if ("shape_found_by" %in% names(candidates)) candidates$shape_found_by
+                          else rep("cr+sj", nrow(candidates)), "+", fixed = TRUE)
+by_screen <- function(screen) {
+    found <- vapply(shape_screens, function(s) screen %in% s, logical(1))
+    function(x) replace(x, !found, NA)
+}
+by_cr <- by_screen("cr")
+by_sj <- by_screen("sj")
+
 df <- data.frame(
     "Gene" = gene_label,
     "gene_id" = candidates$gene_id,
@@ -229,17 +241,17 @@ df <- data.frame(
     "Corroboration count" = int_or_na(candidates$n_corroboration),
     "CR motif" = factor(candidates$cr_canonical),
     "CR max anchor" = int_or_na(col_or_dot("cr_max_anchor")),
-    "CR samples" = int_or_na(candidates$cr_max_samples),
-    "CR reads" = int_or_na(candidates$cr_reads),
-    "CR events" = int_or_na(candidates$cr_events),
+    "CR samples" = by_cr(int_or_na(candidates$cr_max_samples)),
+    "CR reads" = by_cr(int_or_na(candidates$cr_reads)),
+    "CR events" = by_cr(int_or_na(candidates$cr_events)),
     "SJ motif" = factor(candidates$sj_canonical),
     "SJ unique fraction" = suppressWarnings(as.numeric(
         replace(col_or_dot("sj_unique_fraction"),
                 col_or_dot("sj_unique_fraction") %in% c(".", ""), NA))),
     "SJ max overhang" = int_or_na(col_or_dot("sj_max_overhang")),
-    "SJ samples" = int_or_na(candidates$sj_max_samples),
-    "SJ reads" = int_or_na(candidates$sj_reads),
-    "SJ events" = int_or_na(candidates$sj_events),
+    "SJ samples" = by_sj(int_or_na(candidates$sj_max_samples)),
+    "SJ reads" = by_sj(int_or_na(candidates$sj_reads)),
+    "SJ events" = by_sj(int_or_na(candidates$sj_events)),
     "Assembly strand" = factor(candidates$assembly_strand_match),
     "Assembly transcripts" = int_or_na(candidates$assembly_transcripts),
     "Assembly last-exon TE distance" = int_or_na(col_or_dot("assembly_te_acceptor_distance_bp")),
@@ -478,7 +490,7 @@ extra <- data.frame(
 )
 df <- cbind(df, extra)
 descriptions <- c(descriptions,
-    "Samples" = "The larger of CR samples / SJ samples.",
+    "Samples" = "The larger of CR samples / SJ samples; blank when neither screen found the shape (assembly only).",
     "Count matrix" = paste(
         "Whether this shape has a row in results/count_matrix/ (in matrix), or",
         "why not: annotated (the GENCODE transcript already counts it);",
@@ -822,9 +834,11 @@ widget <- DT::datatable(
 
 header <- htmltools::div(
     class = "tp-head",
-    htmltools::div(class = "tp-tag", "TEpipe · gene-TE chimera candidates"),
-    htmltools::h1(sprintf("%s gene-TE pairs, %s shapes",
+    htmltools::h1("TEpipe · gene-TE chimera candidates"),
+    htmltools::div(class = "tp-count", sprintf("%s gene-TE pairs, %s shapes",
                           format(n_pairs, big.mark = ","), format(nrow(df), big.mark = ","))),
+    htmltools::tags$details(class = "tp-help",
+    htmltools::tags$summary("Navigation help"),
     htmltools::p(
         "One line per pair: its count-matrix shape with the most reads, or its",
         "strongest shape when none has a matrix row. Click ▸ for the pair's",
@@ -832,9 +846,8 @@ header <- htmltools::div(
         "details\" shows every evidence column. Pairs sort by Pair score (hover a",
         "header for what a column means): it ranks each pair's own evidence and is",
         "not a verdict. The search box also finds folded shapes."),
-    htmltools::p(class = "tp-src", htmltools::code(candidates_path))
-)
-legend <- htmltools::div(
+    htmltools::p(class = "tp-src", htmltools::code(candidates_path)),
+    htmltools::div(
     class = "tp-legend",
     htmltools::div(htmltools::strong("Count matrix:"), if (have_cm) paste(
         "in matrix, or why the shape has no row: annotated (the GENCODE transcript",
@@ -855,8 +868,8 @@ legend <- htmltools::div(
         "Gene, TE and Shape locus are ready to paste into IGV."),
     htmltools::div(htmltools::strong("Acronyms:"), "TE = transposable element; cr =",
         "chimeric-reads screen (STAR), sj = SJ.out.tab screen (STAR), assembly =",
-        "StringTie screen.")
-)
+        "StringTie screen. A blank CR or SJ cell: that screen did not find the shape.")
+)))
 
 font_face <- function(file, family, weight) {
     sprintf("@font-face{font-family:'%s';font-weight:%d;font-style:normal;font-display:swap;src:url(data:font/woff2;base64,%s) format('woff2');}",
@@ -884,11 +897,15 @@ html, body { background: var(--bg) !important; color: var(--fg); }
 body { margin: 0; padding: 24px max(16px, 2vw) 40px; font-family: var(--sans); font-size: 14px; line-height: 1.45; }
 body, table.dataTable, .dataTables_wrapper { font-family: var(--sans) !important; color: var(--fg); }
 .tp-head { display: grid; gap: 6px; max-width: 1280px; margin-bottom: 14px; }
-.tp-head h1 { font-size: 20px; font-weight: 600; margin: 0; }
+.tp-head h1 { font-size: 24px; font-weight: 600; margin: 0; }
+.tp-count { color: var(--muted); font-size: 14px; }
+.tp-help summary { cursor: pointer; color: var(--accent); font-size: 13px; width: max-content; }
+.tp-help[open] { display: grid; gap: 8px; }
+.tp-help[open] summary { margin-bottom: 2px; }
 .tp-head p { margin: 0; color: var(--muted); max-width: 90ch; }
 .tp-tag { font-family: var(--mono); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .tp-src code { font-family: var(--mono); font-size: 12px; }
-.tp-legend { display: grid; gap: 6px; color: var(--muted); font-size: 13px; max-width: 90ch; margin-top: 16px; }
+.tp-legend { display: grid; gap: 6px; color: var(--muted); font-size: 13px; max-width: 90ch; }
 .tp-legend strong { color: var(--fg); font-weight: 600; }
 .dataTables_wrapper .dt-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
 .dataTables_wrapper .dt-buttons .dt-button { font: inherit; font-size: 13px; margin: 0; padding: 6px 12px;
@@ -931,7 +948,6 @@ tr.tp-kid td.tp-toggle { cursor: default; }
 
 widget <- htmlwidgets::prependContent(widget, htmltools::tags$script(htmltools::HTML(js_cfg)),
                                       htmltools::tags$style(htmltools::HTML(css)), header)
-widget <- htmlwidgets::appendContent(widget, legend)
 
 htmlwidgets::saveWidget(widget, out_html, selfcontained = TRUE,
                          title = "Gene-TE chimera candidates")
