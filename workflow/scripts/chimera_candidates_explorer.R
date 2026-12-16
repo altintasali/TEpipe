@@ -622,6 +622,9 @@ compact <- c(" ", "Gene", "TE insertion", "TE subfamily", "TE class", "TE positi
              "Shape found by", "CR reads", "SJ reads", "Samples", "Count matrix",
              "Mean count", "Chimera-specific reads", "Chimera cluster", "Antisense on gene exons",
              "Shape locus")
+# With a count matrix, Mean count and Chimera-specific reads carry the reads; the screens'
+# CR/SJ read totals move to "More details".
+if (have_cm) compact <- setdiff(compact, c("CR reads", "SJ reads"))
 always_hidden <- c("gene_id", "Screen evidence flags", "Screen evidence count",
                    "Corroboration flags", "Corroboration count",
                    ".pair", ".rank", ".folded")
