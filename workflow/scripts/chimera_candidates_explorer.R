@@ -899,7 +899,7 @@ table.dataTable thead input, table.dataTable thead select { font: inherit; font-
   border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--fg); }
 .dataTables_wrapper .dataTables_info, .dataTables_wrapper .dataTables_length,
 .dataTables_wrapper .dataTables_filter { color: var(--muted) !important; font-size: 13px; }
-.tp-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); margin: 6px 0; }
+.tp-scroll { clear: both; overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); margin: 6px 0; }
 table.dataTable.tp-table { width: auto !important; margin: 0 !important; }
 table.dataTable { border-collapse: collapse !important; font-size: 13px; background: var(--panel); }
 table.dataTable thead th { background: var(--panel); color: var(--muted); font-size: 12px; font-weight: 600;
