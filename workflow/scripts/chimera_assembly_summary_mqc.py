@@ -30,7 +30,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from chimera_exon_context import REPORT_CLASSES, report_class
-from gz_io import open_read, open_write
+from gz_io import open_read, open_write, read_tsv
 
 CLASS_ORDER = list(REPORT_CLASSES)
 CLASS_LABEL = REPORT_CLASSES
@@ -39,9 +39,7 @@ CLASS_LABEL = REPORT_CLASSES
 def read_table(path):
     with open_read(path) as fh:
         header = fh.readline().rstrip("\n").split("\t")
-        rows = [dict(zip(header, line.rstrip("\n").split("\t")))
-                for line in fh if line.strip()]
-    return header, rows
+    return header, list(read_tsv(path))
 
 
 def main():

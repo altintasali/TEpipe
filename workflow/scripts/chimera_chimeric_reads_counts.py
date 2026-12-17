@@ -36,7 +36,7 @@ from chimera_exon_context import (
     load_gene_exon_positions,
     replaces_gene_exons,
 )
-from gz_io import open_read, open_write
+from gz_io import open_write, read_tsv
 
 ANNOTATION_COLUMNS = [
     "event_id", "donor_chrom", "donor_breakpoint", "donor_strand",
@@ -52,17 +52,6 @@ ANNOTATION_COLUMNS = [
     "telocal_count", "telocal_locus", "telocal_active",
     "te_refined_by_telocal",
 ]
-
-
-def load(path):
-    rows = []
-    with open_read(path) as fh:
-        header = fh.readline().rstrip("\n").split("\t")
-        for line in fh:
-            if not line.strip():
-                continue
-            rows.append(dict(zip(header, line.rstrip("\n").split("\t"))))
-    return rows
 
 
 def main():
@@ -85,7 +74,7 @@ def main():
 
     events = {}
     for path, sample in zip(args.tables, args.sample_names):
-        for row in load(path):
+        for row in read_tsv(path):
             eid = row["event_id"]
             ev = events.setdefault(eid, {"sample": sample, "counts": {},
                                          "best_anchor": None})

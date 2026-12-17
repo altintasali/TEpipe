@@ -17,20 +17,18 @@ insertion, te_id was the subfamily and this join was correspondingly
 loose.)
 """
 import argparse
-import gzip
 import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from gz_io import open_read, open_write
 
 
 def read_table(path):
-    opener = gzip.open if path.endswith(".gz") else open
-    with opener(path, "rt") as fh:
+    with open_read(path) as fh:
         header = fh.readline().rstrip("\n").split("\t")
         rows = [line.rstrip("\n").split("\t") for line in fh if line.strip()]
     return header, rows
-
-
-def open_write(path):
-    return gzip.open(path, "wt") if path.endswith(".gz") else open(path, "w")
 
 
 def main():

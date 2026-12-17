@@ -36,7 +36,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gz_io import open_read, open_write
+from gz_io import open_read, open_write, to_int
 
 # novel calls by chimera_type, plus antisense (chimera_status: a gene<->TE
 # event on the strand opposite its gene, stranded libraries only).
@@ -68,13 +68,6 @@ def load_metrics(path):
     return out
 
 
-def _int(value):
-    try:
-        return int(float(value))
-    except (TypeError, ValueError):
-        return 0
-
-
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--qc-tables", required=True, nargs="+")
@@ -88,7 +81,7 @@ def main():
     data = {}
     for path, sample in zip(args.qc_tables, args.samples):
         m = load_metrics(path)
-        data[sample] = {c: _int(m.get(f"chimera_type_{c}")) for c in CLASSES}
+        data[sample] = {c: to_int(m.get(f"chimera_type_{c}")) for c in CLASSES}
 
     doc = {
         "id": "chimera_chimeric_reads_te_type",

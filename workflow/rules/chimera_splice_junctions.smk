@@ -114,6 +114,7 @@ rule chimera_splice_junctions_classify:
         # not the file it names, so without this an edit to the
         # script leaves stale outputs in place silently.
         script=f"{SCRIPTS_DIR}/classify_chimera_splice_junctions.py",
+        bed_index=f"{SCRIPTS_DIR}/bed_index.py",
         # local modules the script imports -- editing them must re-run this
         gz_io=f"{SCRIPTS_DIR}/gz_io.py",
         # shared typing helpers (strand rule, exon context) -- editing

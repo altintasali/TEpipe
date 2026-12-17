@@ -147,12 +147,12 @@ Usage:
 """
 import argparse
 import bisect
-import gzip
 import os
 import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from bed_index import load_bed, overlapping
 from chimera_exon_context import (
     ANNOTATED_EXON_EXTENSION,
     ANNOTATED_INTERNAL_EXON,
@@ -174,54 +174,11 @@ def parse_attrs(field):
     return dict(ATTR_RE.findall(field))
 
 
-def load_bed(path, n_extra=0):
-    """{chrom: (feats_sorted_by_start, running_max_end)} -- same interval
-    index as classify_chimera_chimeric_reads.py's load_bed."""
-    raw = {}
-    opener = gzip.open if path.endswith(".gz") else open
-    with opener(path, "rt") as fh:
-        for line in fh:
-            if not line.strip() or line.startswith("#"):
-                continue
-            cols = line.rstrip("\n").split("\t")
-            if len(cols) < 6:
-                continue
-            chrom, start, end = cols[0], int(cols[1]), int(cols[2])
-            extras = tuple(cols[3 : 6 + n_extra])
-            raw.setdefault(chrom, []).append((start, end, extras))
-    tracks = {}
-    for chrom, feats in raw.items():
-        feats.sort()
-        running = float("-inf")
-        max_end = []
-        for _, e, _ in feats:
-            running = max(running, e)
-            max_end.append(running)
-        tracks[chrom] = (feats, max_end)
-    return tracks
-
-
-def overlapping(track, chrom, start0, end0):
-    if chrom not in track:
-        return []
-    feats, max_end = track[chrom]
-    lo = bisect.bisect_right(max_end, start0)
-    hits = []
-    for i in range(lo, len(feats)):
-        s, e, extras = feats[i]
-        if s >= end0:
-            break
-        if e > start0:
-            hits.append((s, e, extras))
-    return hits
-
-
 def load_transcripts(gtf_path):
     """{transcript_id: {"chrom", "strand", "gene_id", "exons": [(s, e), ...]}}
     Exons are returned in transcription order (5' -> 3'), using strand."""
     transcripts = {}
-    opener = gzip.open if gtf_path.endswith(".gz") else open
-    with opener(gtf_path, "rt") as fh:
+    with open_read(gtf_path) as fh:
         for line in fh:
             if not line.strip() or line.startswith("#"):
                 continue

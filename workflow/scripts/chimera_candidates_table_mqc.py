@@ -31,7 +31,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gz_io import open_read, open_write
+from gz_io import open_read, open_write, read_tsv, to_int
 
 PARENT_ID = "chimera"
 PARENT_NAME = "Chimera"
@@ -234,22 +234,6 @@ SCALE_BY_HEADER = {
     "TElocal reads": "Purples",
 }
 
-def load(path):
-    with open_read(path) as fh:
-        header = fh.readline().rstrip("\n").split("\t")
-        for line in fh:
-            if not line.strip():
-                continue
-            yield dict(zip(header, line.rstrip("\n").split("\t")))
-
-
-def _int(value):
-    try:
-        return int(float(value))
-    except (TypeError, ValueError):
-        return 0
-
-
 def load_symbols(path):
     symbols = {}
     if not path or not os.path.exists(path):
@@ -279,7 +263,7 @@ def main():
                     "sortable/filterable table, no top-N cap")
     args = ap.parse_args()
 
-    rows = list(load(args.evidence))
+    rows = list(read_tsv(args.evidence))
     symbols = load_symbols(args.gene_names)
     for r in rows:
         r["_gene_label"] = symbols.get(r.get("gene_id", "."), r.get("gene_id", "."))
@@ -290,8 +274,8 @@ def main():
     # without the coverage term).
     for r in rows:
         if r.get("evidence_score", ".") in (".", ""):
-            reads = _int(r.get("cr_reads")) + _int(r.get("sj_reads"))
-            samples = max(_int(r.get("cr_max_samples")), _int(r.get("sj_max_samples")))
+            reads = to_int(r.get("cr_reads")) + to_int(r.get("sj_reads"))
+            samples = max(to_int(r.get("cr_max_samples")), to_int(r.get("sj_max_samples")))
             r["evidence_score"] = round(math.log2(reads + 1) + samples / 2
                                         + 2 * ("assembly" in r.get("found_by", "")), 2)
     rows.sort(key=lambda r: (-float(r["evidence_score"]), r["_gene_label"], r.get("te_id", ".")))
@@ -327,14 +311,14 @@ def main():
                 value = r.get(col, ".")
             if kind in ("intna", "fracna"):
                 # Leave the cell UNSET when the measurement was not taken.
-                # _int(".") is 0, which would read as "TElocal ran and found
+                # to_int(".") is 0, which would read as "TElocal ran and found
                 # no reads" -- a different statement from "TElocal did not
                 # run". MultiQC renders a missing key as an empty cell.
                 if str(value) not in (".", ""):
                     entry[header] = (float(value) if kind == "fracna"
-                                     else _int(value))
+                                     else to_int(value))
             else:
-                entry[header] = (_int(value) if kind == "int"
+                entry[header] = (to_int(value) if kind == "int"
                                  else float(value) if kind == "float"
                                  else str(value))
         data[key] = entry

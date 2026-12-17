@@ -13,15 +13,9 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gz_io import open_read
+from gz_io import read_tsv
 
-with open_read(snakemake.input[0]) as fh:
-    header = fh.readline().rstrip("\n").split("\t")
-    rows = [
-        dict(zip(header, line.rstrip("\n").split("\t")))
-        for line in fh
-        if line.strip()
-    ]
+rows = list(read_tsv(snakemake.input[0]))
 
 os.makedirs(os.path.dirname(str(snakemake.output[0])), exist_ok=True)
 with open(snakemake.output[0], "w") as fh:

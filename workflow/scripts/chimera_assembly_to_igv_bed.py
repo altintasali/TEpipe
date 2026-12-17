@@ -20,7 +20,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from chimera_exon_context import report_class
-from gz_io import open_read
+from gz_io import read_tsv
 
 CLASS_COLOR = {
     "te_initiated": "31,119,180",
@@ -46,10 +46,7 @@ def main():
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
 
-    with open_read(args.candidates) as fh:
-        header = fh.readline().rstrip("\n").split("\t")
-        rows = [dict(zip(header, line.rstrip("\n").split("\t")))
-                for line in fh if line.strip()]
+    rows = list(read_tsv(args.candidates))
 
     os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
     n = 0

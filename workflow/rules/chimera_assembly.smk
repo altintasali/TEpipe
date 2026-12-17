@@ -294,6 +294,7 @@ rule chimera_assembly_classify:
         # not the file it names, so without this an edit to the
         # script leaves stale outputs in place silently.
         script=f"{SCRIPTS_DIR}/classify_chimera_assembly.py",
+        bed_index=f"{SCRIPTS_DIR}/bed_index.py",
         # local modules the script imports -- editing them must re-run this
         gz_io=f"{SCRIPTS_DIR}/gz_io.py",
         # shared typing helpers (strand rule, exon context) -- editing
@@ -526,6 +527,7 @@ if CHIMERA_CHIMERIC_READS_ENABLED:
             # not the file it names, so without this an edit to the
             # script leaves stale outputs in place silently.
             script=f"{SCRIPTS_DIR}/cross_evidence_chimera_assembly.py",
+            gz_io=f"{SCRIPTS_DIR}/gz_io.py",
             candidates="results/chimera/assembly/transcripts.tsv.gz",
             te_gene_chimeras="results/chimera/chimeric_reads/te-gene-chimeras.tsv.gz",
         output:

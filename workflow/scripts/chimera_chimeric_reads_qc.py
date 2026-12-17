@@ -14,16 +14,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gz_io import open_read, open_write
-
-
-def load(path):
-    with open_read(path) as fh:
-        header = fh.readline().rstrip("\n").split("\t")
-        for line in fh:
-            if not line.strip():
-                continue
-            yield dict(zip(header, line.rstrip("\n").split("\t")))
+from gz_io import open_write, read_tsv
 
 
 def main():
@@ -33,7 +24,7 @@ def main():
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
 
-    rows = list(load(args.table))
+    rows = list(read_tsv(args.table))
     n = len(rows)
     gene_te = [r for r in rows if r.get("direction") in ("gene_to_te", "te_to_gene")]
     direction = collections.Counter(r.get("direction", ".") for r in rows)

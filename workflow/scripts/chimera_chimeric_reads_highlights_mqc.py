@@ -23,23 +23,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gz_io import open_read, open_write
-
-
-def load(path):
-    with open_read(path) as fh:
-        header = fh.readline().rstrip("\n").split("\t")
-        for line in fh:
-            if not line.strip():
-                continue
-            yield dict(zip(header, line.rstrip("\n").split("\t")))
-
-
-def _int(value):
-    try:
-        return int(float(value))
-    except (TypeError, ValueError):
-        return 0
+from gz_io import open_write, read_tsv, to_int
 
 
 def main():
@@ -48,7 +32,7 @@ def main():
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
 
-    rows = list(load(args.te_events))
+    rows = list(read_tsv(args.te_events))
     n_total = len(rows)
     # telocal columns only exist when the telocal-annotation step ran; "." is
     # what chimera_chimeric_reads_counts writes for an absent column, so this also stays
@@ -57,7 +41,7 @@ def main():
 
     n_canonical = sum(1 for r in rows if r.get("canonical") == "yes")
     n_active = sum(1 for r in rows if r.get("telocal_active") == "yes")
-    n_multi = sum(1 for r in rows if _int(r.get("n_samples")) > 1)
+    n_multi = sum(1 for r in rows if to_int(r.get("n_samples")) > 1)
 
     pct = (100.0 * n_canonical / n_total) if n_total else 0.0
     pct_active = (100.0 * n_active / n_total) if n_total else 0.0

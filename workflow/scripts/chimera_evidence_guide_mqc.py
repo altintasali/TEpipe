@@ -29,7 +29,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gz_io import open_read, open_write
+from gz_io import open_write, read_tsv
 
 PARENT_ID = "chimera"
 PARENT_NAME = "Chimera"
@@ -330,16 +330,6 @@ def signals(sj_require_canonical, star_two_pass=None):
     ]
 
 
-def load(path):
-    """Rows of a TSV as dicts, keyed by header name."""
-    with open_read(path) as fh:
-        header = fh.readline().rstrip("\n").split("\t")
-        for line in fh:
-            if not line.strip():
-                continue
-            yield dict(zip(header, line.rstrip("\n").split("\t")))
-
-
 def guide_html(sj_require_canonical, star_two_pass=None):
     rows = []
     for label, source, what, how, weight in signals(sj_require_canonical,
@@ -393,7 +383,7 @@ def main():
     args = ap.parse_args()
     sj_require_canonical = args.sj_require_canonical == "true"
 
-    rows = list(load(args.evidence))
+    rows = list(read_tsv(args.evidence))
     n_pairs = len(rows)
 
     composition = {flag: 0 for flag, _ in FLAGS}

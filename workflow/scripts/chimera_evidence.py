@@ -251,7 +251,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from chimera_exon_context import CALL_KINDS
-from gz_io import open_read, open_write
+from gz_io import open_read, open_write, read_tsv, to_int
 
 
 def cov_term(ratio):
@@ -261,23 +261,6 @@ def cov_term(ratio):
     if ratio in (None, ".", ""):
         return 0.0
     return min(5.0, max(-3.0, math.log2(max(float(ratio), 0.1))))
-
-
-def load(path):
-    """Rows of a TSV as dicts, keyed by header name."""
-    with open_read(path) as fh:
-        header = fh.readline().rstrip("\n").split("\t")
-        for line in fh:
-            if not line.strip():
-                continue
-            yield dict(zip(header, line.rstrip("\n").split("\t")))
-
-
-def _int(value):
-    try:
-        return int(float(value))
-    except (TypeError, ValueError):
-        return 0
 
 
 def load_bed_loci(path, ids):
@@ -383,7 +366,7 @@ def note_splice_site(p, r):
     if site in (".", ""):
         return
     p["splice_sites"].add(site)
-    d = _int(r.get("splice_site_distance_bp"))
+    d = to_int(r.get("splice_site_distance_bp"))
     p["splice_distance"] = d if p["splice_distance"] is None else min(p["splice_distance"], d)
 
 
@@ -421,14 +404,14 @@ def main():
 
     te_map = {}
     if args.te_mappability:
-        for r in load(args.te_mappability):
+        for r in read_tsv(args.te_mappability):
             te_map[r["te_id"]] = (r["te_mappability"], r["te_mappability_bin"])
 
     pairs = {}
     seen = set()
 
     n_cr_far = 0
-    for r in load(args.junction):
+    for r in read_tsv(args.junction):
         gene, te = r.get("gene_id", "."), r.get("te_id", ".")
         if gene in (".", "") or te in (".", ""):
             continue
@@ -438,7 +421,7 @@ def main():
         # a real run). They stay in the chimeric-reads screen's own tables.
         dist = r.get("gene_te_distance", ".")
         if dist == "trans" or (dist not in (".", "")
-                               and _int(dist) > args.cr_max_distance):
+                               and to_int(dist) > args.cr_max_distance):
             n_cr_far += 1
             continue
         seen.add((gene, te))
@@ -455,16 +438,16 @@ def main():
                 p[col] = r[col]
         note_splice_site(p, r)
         p["cr_events"] += 1
-        p["cr_reads"] += _int(r.get("total_reads"))
+        p["cr_reads"] += to_int(r.get("total_reads"))
         p["cr_max_samples"] = max(
-            p["cr_max_samples"], _int(r.get("n_samples"))
+            p["cr_max_samples"], to_int(r.get("n_samples"))
         )
         if r.get("canonical") == "yes":
             p["cr_canonical"] = "yes"
         # best read anchor of any call event ("." for older tables)
         if r.get("max_anchor", ".") not in (".", ""):
             p["cr_max_anchor"] = max(p["cr_max_anchor"] or 0,
-                                     _int(r["max_anchor"]))
+                                     to_int(r["max_anchor"]))
         # "yes" for the pair if ANY event's TE locus is called expressed;
         # stays "." (not "no") when telocal never ran, so an absent check is
         # distinguishable from a negative one.
@@ -483,7 +466,7 @@ def main():
         # events, so summing here would multiply that one cohort total by how
         # many junctions happened to hit it. Max just re-selects the same
         # constant value rather than inflating it.
-        p["telocal_count"] = max(p["telocal_count"], _int(r.get("telocal_count", 0)))
+        p["telocal_count"] = max(p["telocal_count"], to_int(r.get("telocal_count", 0)))
         # First non-"." locus key seen, same convention as te_subfamily/
         # te_family/te_class above -- it's the TElocal cntTable key for this
         # TE copy, breakpoint-deterministic like the rest of the annotation,
@@ -497,13 +480,13 @@ def main():
 
     cov = {}
     if args.assembly_coverage:
-        for r in load(args.assembly_coverage):
+        for r in read_tsv(args.assembly_coverage):
             k = tuple(r[c] for c in ("transcript_id", "te_id", "chimera_type",
                                      "chimera_status", "te_exon_start", "te_exon_end"))
             cov[k] = r["te_cov_vs_intron"]
 
     if args.assembly:
-        for r in load(args.assembly):
+        for r in read_tsv(args.assembly):
             gene, te = r.get("matched_gene_id", "."), r.get("te_id", ".")
             if gene in (".", "") or te in (".", ""):
                 continue
@@ -534,7 +517,7 @@ def main():
                     int(dist) if cur is None else min(cur, int(dist)))
 
     if args.sj:
-        for r in load(args.sj):
+        for r in read_tsv(args.sj):
             gene, te = r.get("gene_id", "."), r.get("te_id", ".")
             if gene in (".", "") or te in (".", ""):
                 continue
@@ -550,15 +533,15 @@ def main():
                     p[col] = r[col]
             note_splice_site(p, r)
             p["sj_events"] += 1
-            p["sj_reads"] += _int(r.get("total_reads"))
+            p["sj_reads"] += to_int(r.get("total_reads"))
             # mapping quality, from the calls only: multi-mapping reads
             # (summed across samples by chimera_splice_junctions_counts.py)
             # and the longest anchor any sample saw
-            p["sj_multi_reads"] += _int(r.get("multi_reads"))
+            p["sj_multi_reads"] += to_int(r.get("multi_reads"))
             p["sj_max_overhang"] = max(p["sj_max_overhang"],
-                                       _int(r.get("overhang")))
+                                       to_int(r.get("overhang")))
             p["sj_max_samples"] = max(
-                p["sj_max_samples"], _int(r.get("n_samples"))
+                p["sj_max_samples"], to_int(r.get("n_samples"))
             )
             if r.get("canonical") == "yes":
                 p["sj_canonical"] = "yes"

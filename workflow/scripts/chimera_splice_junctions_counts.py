@@ -83,7 +83,7 @@ from chimera_exon_context import (
     replaces_gene_exons,
     te_exon_partners,
 )
-from gz_io import open_read, open_write
+from gz_io import open_write, read_tsv
 
 ANNOTATION_COLUMNS = [
     "event_id", "chrom", "intron_start", "intron_end", "strand", "motif",
@@ -104,17 +104,6 @@ def _int(value):
         return int(value)
     except (TypeError, ValueError):
         return 0
-
-
-def load(path):
-    rows = []
-    with open_read(path) as fh:
-        header = fh.readline().rstrip("\n").split("\t")
-        for line in fh:
-            if not line.strip():
-                continue
-            rows.append(dict(zip(header, line.rstrip("\n").split("\t"))))
-    return rows
 
 
 def retype(ev, ctype, exons):
@@ -164,7 +153,7 @@ def main():
     exons = load_gene_exon_positions(args.exons)
     events = {}
     for path, sample in zip(args.tables, args.sample_names):
-        for row in load(path):
+        for row in read_tsv(path):
             eid = row["event_id"]
             ev = events.setdefault(eid, {"sample": sample, "counts": {},
                                          "multi": 0, "max_overhang": 0})
@@ -193,7 +182,7 @@ def main():
         if not path:
             continue
         n = 0
-        for r in load(path):
+        for r in read_tsv(path):
             ev = events.get(r["event_id"])
             if ev is None or ev.get("direction") != src:
                 continue

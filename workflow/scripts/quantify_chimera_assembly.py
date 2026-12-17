@@ -40,20 +40,18 @@ Outputs:
                     total is 0.
 """
 import argparse
-import gzip
 import os
 import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gz_io import open_write
+from gz_io import open_read, open_write
 
 ATTR_RE = re.compile(r'(\w+) "([^"]*)"')
 
 
 def load_candidate_ids(path):
-    opener = gzip.open if path.endswith(".gz") else open
-    with opener(path, "rt") as fh:
+    with open_read(path) as fh:
         header = fh.readline().rstrip("\n").split("\t")
         idx = header.index("transcript_id")
         return {line.rstrip("\n").split("\t")[idx] for line in fh if line.strip()}
@@ -63,8 +61,7 @@ def load_sample_metrics(gtf_path, wanted_ids):
     """{transcript_id: {"tpm": float, "cov": float}} for transcript lines in
     `wanted_ids`."""
     metrics = {}
-    opener = gzip.open if gtf_path.endswith(".gz") else open
-    with opener(gtf_path, "rt") as fh:
+    with open_read(gtf_path) as fh:
         for line in fh:
             if not line.strip() or line.startswith("#"):
                 continue
@@ -87,8 +84,7 @@ def load_transcript_lengths(merged_gtf_path, wanted_ids):
     re-quantified against (-e -B), not per sample -- exon boundaries for a
     given transcript_id are identical across samples by construction."""
     lengths = {}
-    opener = gzip.open if merged_gtf_path.endswith(".gz") else open
-    with opener(merged_gtf_path, "rt") as fh:
+    with open_read(merged_gtf_path) as fh:
         for line in fh:
             if not line.strip() or line.startswith("#"):
                 continue

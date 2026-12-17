@@ -20,30 +20,6 @@ def build_gene_exon_positions(exons_track):
     return gene_exon_positions
 
 
-def exon_upstream_of(gene_exon_positions, gene_id, pos, gene_strand):
-    """True if gene_id has an annotated exon entirely transcript-upstream
-    (5') of genomic position pos, strand-aware."""
-    for s, e in gene_exon_positions.get(gene_id, []):
-        if gene_strand == "-":
-            if s > pos:
-                return True
-        elif e < pos:
-            return True
-    return False
-
-
-def exon_downstream_of(gene_exon_positions, gene_id, pos, gene_strand):
-    """True if gene_id has an annotated exon entirely transcript-
-    downstream (3') of genomic position pos, strand-aware."""
-    for s, e in gene_exon_positions.get(gene_id, []):
-        if gene_strand == "-":
-            if e < pos:
-                return True
-        elif s > pos:
-            return True
-    return False
-
-
 # chimera_type for a gene<->TE call whose transcript runs on the strand
 # OPPOSITE the assigned gene. Such a call is antisense transcription through
 # the gene's exon, not initiation/termination/exonization of that gene, so

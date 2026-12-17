@@ -49,7 +49,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gz_io import open_read, open_write
+from gz_io import open_write, read_tsv
 
 DIRECTIONS = ["gene_to_te", "te_to_gene"]
 
@@ -72,14 +72,6 @@ TE_TYPE_LABEL = {
     "annotated": "Annotated (known splicing)",
     "antisense": "Antisense to the gene (opposite strand)",
 }
-
-
-def read_table(path):
-    with open_read(path) as fh:
-        header = fh.readline().rstrip("\n").split("\t")
-        rows = [dict(zip(header, line.rstrip("\n").split("\t")))
-                for line in fh if line.strip()]
-    return rows
 
 
 def te_type_key(row):
@@ -109,13 +101,13 @@ def main():
     if len(args.per_sample) != len(args.sample_names):
         sys.exit("error: --per-sample and --sample-names must have equal length")
 
-    cohort_rows = read_table(args.te_events)
+    cohort_rows = list(read_tsv(args.te_events))
 
     # --- section 1: per-sample direction composition + cohort totals ----
     per_sample_counts = {}
     for path, sample in zip(args.per_sample, args.sample_names):
         counts = dict.fromkeys(DIRECTIONS, 0)
-        for r in read_table(path):
+        for r in read_tsv(path):
             d = r.get("direction", "")
             if d in counts:
                 counts[d] += 1
