@@ -34,7 +34,7 @@ import sys
 from collections import defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gz_io import open_read  # noqa: E402
+from gz_io import open_read
 
 MAX_MODELS = 3
 MAX_LINKS = 12

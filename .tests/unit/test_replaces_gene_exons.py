@@ -110,7 +110,7 @@ def test_the_gene_exon_the_te_exon_is_part_of_is_not_replaced():
 
 
 # --- replaced_exons: the exons themselves, the same rule as the yes/no ---
-from chimera_exon_context import replaced_exons, replaced_exons_transcript  # noqa: E402
+from chimera_exon_context import replaced_exons, replaced_exons_transcript
 
 
 def test_te_in_intron_3_replaces_exons_1_to_3():

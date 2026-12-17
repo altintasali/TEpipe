@@ -124,6 +124,7 @@ flowchart LR
     annotation_to_bed --> chimera_splice_junctions_te_downstream
     annotation_to_bed --> chimera_splice_junctions_te_upstream
     annotation_to_bed --> chimera_te_mappability
+    annotation_to_bed --> count_matrix_aggregate
     benchmark_summary --> multiqc
     cat_fastq --> fastqc_raw
     cat_fastq --> trim_galore_pe
@@ -183,6 +184,7 @@ flowchart LR
     chimera_telocal_index --> chimera_telocal_annotate
     count_matrix_aggregate --> chimera_candidates_explorer
     count_matrix_novel_reads --> count_matrix_aggregate
+    count_matrix_reference --> chimera_candidates_explorer
     count_matrix_reference --> count_matrix_aggregate
     count_matrix_reference --> count_matrix_novel_reads
     count_matrix_reference --> count_matrix_salmon

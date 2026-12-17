@@ -64,7 +64,8 @@ Writes:
               --genes-bed and --te-bed: the gene exons the row replaces,
               chrom:start-end 1-based, ","-joined; "none" for a row that
               replaces none; "." where it does not apply or the row's
-              models do not reproduce its replaces_exons call).
+              models do not reproduce its replaces_exons call, which
+              chimera_models.tsv's te_exon makes rare).
               chimera_cluster (chimera / TE-transcript rows: CC000001, ...;
               rows linked by a shared model or a shared new junction, through
               chains, share an id: likely the same chimeric RNA, resting on
@@ -101,8 +102,12 @@ import sys
 import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from chimera_exon_context import (chimera_id, load_gene_exon_positions, replaced_exons,
-                                  replaced_exons_transcript)
+from chimera_exon_context import (
+    chimera_id,
+    load_gene_exon_positions,
+    replaced_exons,
+    replaced_exons_transcript,
+)
 from gz_io import open_write
 
 CAND_COLS = ["chimera_status", "replaces_gene_exons", "splice_site", "te_position",
@@ -172,8 +177,10 @@ def annotate(info, a):
 
 
 def gtf_exons(path):
-    """{transcript_id: sorted [(start, end)]} from a GTF's exon lines (1-based)."""
+    """{transcript_id: sorted [(start, end)]} from a GTF's exon lines, 0-based
+    half-open as the screens hold exons (and as exons.bed is)."""
     import re
+
     from gz_io import open_read
     out = {}
     with open_read(path) as fh:
@@ -182,7 +189,7 @@ def gtf_exons(path):
             if len(f) > 8 and f[2] == "exon":
                 m = re.search(r'transcript_id "([^"]+)"', f[8])
                 if m:
-                    out.setdefault(m.group(1), []).append((int(f[3]), int(f[4])))
+                    out.setdefault(m.group(1), []).append((int(f[3]) - 1, int(f[4])))
     return {k: sorted(v) for k, v in out.items()}
 
 
@@ -205,20 +212,28 @@ def model_replaced_exons(gx, m, exons, gene_strand, te):
     for a junction-built model, the assembly screen's rule on the TE exon
     for an assembled one. None where it does not apply (no TE exon, an
     antisense model)."""
-    if te is None or not exons:
+    if not exons:
         return None
+    if te is None:
+        te = (None, 0, 0, ".")
     tx = exons if gene_strand == "+" else exons[::-1]
-    ov = [i for i, (s, e) in enumerate(tx) if s <= te[2] and te[1] < e]
-    if not ov:
-        return None
     ct = m.chimera_type
-    if ct == "te_initiated":
-        i = ov[0]
-    elif ct == "te_terminated":
-        i = ov[-1]
+    rank = str(getattr(m, "te_exon", "."))
+    if rank.isdigit() and 0 < int(rank) <= len(tx):
+        # the exon the screen typed (chimera_models.tsv te_exon)
+        i = int(rank) - 1
     else:
-        inner = [k for k in ov if 0 < k < len(tx) - 1]
-        i = inner[0] if inner else ov[0]
+        # a reference written before te_exon: the exon over the TE
+        ov = [k for k, (s, e) in enumerate(tx) if s <= te[2] and te[1] < e]
+        if not ov:
+            return None
+        if ct == "te_initiated":
+            i = ov[0]
+        elif ct == "te_terminated":
+            i = ov[-1]
+        else:
+            inner = [k for k in ov if 0 < k < len(tx) - 1]
+            i = inner[0] if inner else ov[0]
     if not str(m.source).startswith("junction"):
         return replaced_exons_transcript(gx, m.gene_id, ct, m.chimera_status, gene_strand,
                                          exons, i + 1)
@@ -232,7 +247,7 @@ def model_replaced_exons(gx, m, exons, gene_strand, te):
     hits = []
     for x, y in pairs:
         g1, g2 = sorted([x, y])
-        s, e = g1[1] + 1, g2[0] - 1   # the intron, 1-based
+        s, e = g1[1] + 1, g2[0]   # the intron, 1-based (exons 0-based half-open)
         d, acc = (s - 1, e + 1) if gene_strand != "-" else (e + 1, s - 1)
         hits.append(replaced_exons(gx, m.gene_id, ct, m.chimera_status, gene_strand, d, acc))
     if not hits or all(h is None for h in hits):

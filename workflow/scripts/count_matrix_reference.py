@@ -64,7 +64,9 @@ Writes, in --outdir:
                        the model's exonic bases on the gene's exons; "."
                        otherwise), model_bp (exonic length), novel_bp (of
                        it, bases off the gene's annotated exons), chrom,
-                       start (0-based), end, strand. One model
+                       start (0-based), end, strand, te_exon (the TE
+                       exon's 1-based rank in transcript order: the one the
+                       assembly screen typed, or the junction model's). One model
                        carrying several shapes (an
                        assembled transcript with a retained intron and a TE
                        3' end) is one target with a row per shape
@@ -223,6 +225,14 @@ def build_models(a, by_gene):
     asm = {}
     if asm_ids and a.assembly_gtf:
         asm = gtf_transcripts(a.assembly_gtf, keep={i for v in asm_ids.values() for i in v})
+    # which exon the assembly screen typed as the TE exon, per transcript and
+    # shape (te_overlap_exon_rank, 1-based in transcript order)
+    asm_rank = {}
+    at = read_table(a.assembly_transcripts) if asm_ids else None
+    if at is not None and "te_overlap_exon_rank" in at:
+        for r in at.itertuples():
+            asm_rank[(r.transcript_id, r.matched_gene_id, r.te_id, r.chimera_type, r.chimera_status,
+                      r.replaces_gene_exons)] = r.te_overlap_exon_rank
 
     want_te = {k[1] for k in pairs}
     tes = {d["te_id"]: d for d in te_loci(a.te_gtf) if d["te_id"] in want_te}
@@ -295,6 +305,11 @@ def build_models(a, by_gene):
             return (A, min(T["end"], max(A, T["start"]) + cap))
         return (max(T["start"], min(A - 1, T["end"]) - cap), A - 1)
 
+    def te_rank(ex, tx, strand):
+        """The TE exon's 1-based rank in transcript order."""
+        i = ex.index(tx)
+        return i + 1 if strand == "+" else len(ex) - i
+
     def ok(ex):
         return all(s < e for s, e in ex) and all(e1 <= s2 for (_, e1), (s2, _) in zip(ex, ex[1:]))
 
@@ -305,7 +320,8 @@ def build_models(a, by_gene):
             for tid in asm_ids[k]:
                 t = asm.get(tid)
                 if t:
-                    models.append((k, "assembly", t["chrom"], t["strand"], t["exons"]))
+                    models.append((k, "assembly", t["chrom"], t["strand"], t["exons"],
+                                   asm_rank.get((tid, *k), ".")))
             continue
         if status != "novel":
             continue
@@ -321,7 +337,7 @@ def build_models(a, by_gene):
                 part = gene_part(g, strand, A, "down") if direction == "te_to_gene" else gene_part(g, strand, D, "up")
                 ex = sorted(part + [tx])
                 if ok(ex):
-                    models.append((k, f"junction_{direction}", chrom, strand, ex))
+                    models.append((k, f"junction_{direction}", chrom, strand, ex, te_rank(ex, tx, strand)))
             continue
         for _, chrom, strand, D1, A1 in (j for j in js if j[0] == "gene_to_te"):
             for _, _, _, D2, A2 in (j for j in js if j[0] == "te_to_gene"):
@@ -331,7 +347,7 @@ def build_models(a, by_gene):
                     continue
                 ex = sorted(gene_part(g, strand, D1, "up") + [tx] + gene_part(g, strand, A2, "down"))
                 if ok(ex):
-                    models.append((k, "junction_exonized", chrom, strand, ex))
+                    models.append((k, "junction_exonized", chrom, strand, ex, te_rank(ex, tx, strand)))
     return pairs, models, why
 
 
@@ -387,7 +403,7 @@ def novel_parts(exons, gene_transcripts):
 
 
 def te_transcripts(a):
-    """[(".", te_id, "assembly_intergenic", chrom, strand, exons)] for the
+    """[(".", te_id, "assembly_intergenic", chrom, strand, exons, te exon rank)] for the
     assembly screen's novel te_initiated transcripts with no gene, expressed in
     enough samples."""
     if not (a.assembly_transcripts and a.assembly_gtf):
@@ -399,9 +415,10 @@ def te_transcripts(a):
         n = assembly_samples_expressed(a)
         t = t[t.transcript_id.map(n).fillna(0) >= a.min_samples]
     asm = gtf_transcripts(a.assembly_gtf, keep=set(t.transcript_id))
+    rank = t.te_overlap_exon_rank if "te_overlap_exon_rank" in t else pd.Series(".", index=t.index)
     out = [((".", te, "te_initiated", "novel", "."), "assembly_intergenic",
-            asm[tid]["chrom"], asm[tid]["strand"], asm[tid]["exons"])
-           for tid, te in zip(t.transcript_id, t.te_id) if tid in asm]
+            asm[tid]["chrom"], asm[tid]["strand"], asm[tid]["exons"], rk)
+           for tid, te, rk in zip(t.transcript_id, t.te_id, rank) if tid in asm]
     print(f"TE-initiated intergenic transcripts in >= {a.min_samples} samples: {len(out)}")
     return out
 
@@ -501,7 +518,7 @@ def main():
         seen = {}
         done = set()
         n_models = 0
-        for (g, te, ctype, status, replaces), src, chrom, strand, exons in models:
+        for (g, te, ctype, status, replaces), src, chrom, strand, exons, te_exon in models:
             if chrom not in chroms:
                 continue
             feature = f"TETX:{te}" if g == "." else "CHIM:" + chimera_id(
@@ -540,7 +557,7 @@ def main():
                       + ",".join(str(e - s) for s, e in exons) + "\t"
                       + ",".join(str(s - exons[0][0]) for s, _ in exons) + "\n")
             rows.append((mid, g, te, ctype, status, replaces, src, len(exons), frac,
-                         model_bp, novel_bp, chrom, exons[0][0], exons[-1][1], strand))
+                         model_bp, novel_bp, chrom, exons[0][0], exons[-1][1], strand, te_exon))
         n_te = 0
         for d in te_loci(a.te_gtf):
             # 31 bp: salmon's default k-mer size; anything shorter cannot be
@@ -552,7 +569,7 @@ def main():
     m = pd.DataFrame(rows, columns=["model_id", "gene_id", "te_id", "chimera_type",
                                     "chimera_status", "replaces_gene_exons", "source",
                                     "n_exons", "antisense_overlap_frac", "model_bp", "novel_bp",
-                                    "chrom", "start", "end", "strand"])
+                                    "chrom", "start", "end", "strand", "te_exon"])
     m.to_csv(f"{a.outdir}/chimera_models.tsv", sep="\t", index=False)
     # every candidates.tsv.gz shape: its matrix row, or why it has none
     modelled = set(zip(m.gene_id, m.te_id, m.chimera_type, m.chimera_status, m.replaces_gene_exons))
