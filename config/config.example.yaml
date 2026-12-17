@@ -152,6 +152,10 @@ trimming:
   # single-end data --adapter_fasta has no effect without it. -y -Y 30 is
   # fastp's low-complexity filter. For paired-end data add
   # --adapter_sequence_r2 CTGTCTCTTATA.
+  # A few reads still end in a short poly-A tail after this; STAR soft-clips
+  # it, so counts are not affected. --trim_poly_x would remove it, but it
+  # also trims genomic A runs at read ends (SINE/L1 tails, A-rich LTR ends),
+  # so reads from TE 3' ends get shorter and map less well; it is left off.
   fastp:
     enabled: false
     args: "-A -Q -G -l 20"
