@@ -315,88 +315,106 @@ def shape(label, role_hint="."):
     return (role_hint, kind)
 
 
-def _gene_exons_between(gene_exon_positions, gene_id, lo, hi):
-    """True if gene_id has an exon entirely inside the open interval
-    (lo, hi)."""
-    return any(lo < s and e < hi for s, e in gene_exon_positions.get(gene_id, []))
+def _exons_between(gene_exon_positions, gene_id, lo, hi):
+    """gene_id's exons lying entirely inside the open interval (lo, hi)."""
+    return [(s, e) for s, e in gene_exon_positions.get(gene_id, []) if lo < s and e < hi]
 
 
-def _skipped_exon(gene_exon_positions, gene_id, pos, gene_strand, side, used):
-    """True if gene_id has an exon entirely upstream ("up") or downstream
-    ("down") of pos, transcript-wise, other than an exon overlapping `used`
-    (lo, hi): the gene exon the TE exon itself is part of is used, not
-    replaced."""
+def _skipped_exons(gene_exon_positions, gene_id, pos, gene_strand, side, used):
+    """gene_id's exons entirely upstream ("up") or downstream ("down") of
+    pos, transcript-wise, other than an exon overlapping `used` (lo, hi):
+    the gene exon the TE exon itself is part of is used, not replaced."""
     lo, hi = used
+    out = []
     for s, e in gene_exon_positions.get(gene_id, []):
         if s <= hi and lo <= e:
             continue
         before = s > pos if gene_strand == "-" else e < pos
         after = e < pos if gene_strand == "-" else s > pos
         if (side == "up" and before) or (side == "down" and after):
-            return True
-    return False
+            out.append((s, e))
+    return out
+
+
+def _applies(gene_id, chimera_status, gene_strand):
+    return (chimera_status in ("novel", "extended", "annotated")
+            and gene_id not in (None, ".", "") and gene_strand in ("+", "-"))
+
+
+def replaced_exons(gene_exon_positions, gene_id, chimera_type, chimera_status,
+                   gene_strand, donor_pos, acceptor_pos):
+    """The gene exons a junction call replaces (sorted (start, end) in
+    exons.bed coordinates), or None where the question does not apply:
+    te_initiated, the gene's exons upstream of the acceptor; te_terminated,
+    downstream of the donor; te_exonized, inside the junction's intron.
+    exons.bed is the union of every transcript's exons, so an alternative
+    exon the gene's other isoforms use counts too. The gene exon holding the
+    TE side's splice site is the one the junction uses, not a replaced one."""
+    if not _applies(gene_id, chimera_status, gene_strand):
+        return None
+    d, a = int(donor_pos), int(acceptor_pos)
+    if chimera_type == "te_initiated":
+        hit = _skipped_exons(gene_exon_positions, gene_id, a, gene_strand, "up", (d - 1, d + 1))
+    elif chimera_type == "te_terminated":
+        hit = _skipped_exons(gene_exon_positions, gene_id, d, gene_strand, "down", (a - 1, a + 1))
+    elif chimera_type == "te_exonized":
+        hit = _exons_between(gene_exon_positions, gene_id, min(d, a), max(d, a))
+    else:
+        return None
+    return sorted(set(hit))
 
 
 def replaces_gene_exons(gene_exon_positions, gene_id, chimera_type, chimera_status,
                         gene_strand, donor_pos, acceptor_pos):
     """yes / no / "." for a junction call (donor and acceptor positions in
-    genome coordinates): a te_initiated call replaces exons when the gene has
-    one upstream of the acceptor, te_terminated when it has one downstream of
-    the donor, te_exonized when one lies inside the junction's intron.
-    exons.bed is the union of every transcript's exons, so an alternative
-    exon the gene's other isoforms use counts too."""
-    if (chimera_status not in ("novel", "extended", "annotated")
-            or gene_id in (None, ".", "") or gene_strand not in ("+", "-")):
-        return "."
-    d, a = int(donor_pos), int(acceptor_pos)
-    # the gene exon holding the TE side's splice site is the one the
-    # junction uses, not a replaced one
-    if chimera_type == "te_initiated":
-        hit = _skipped_exon(gene_exon_positions, gene_id, a, gene_strand, "up", (d - 1, d + 1))
-    elif chimera_type == "te_terminated":
-        hit = _skipped_exon(gene_exon_positions, gene_id, d, gene_strand, "down", (a - 1, a + 1))
-    elif chimera_type == "te_exonized":
-        hit = _gene_exons_between(gene_exon_positions, gene_id, min(d, a), max(d, a))
-    else:
-        return "."
-    return "yes" if hit else "no"
+    genome coordinates): yes when replaced_exons finds any."""
+    hit = replaced_exons(gene_exon_positions, gene_id, chimera_type, chimera_status,
+                         gene_strand, donor_pos, acceptor_pos)
+    return "." if hit is None else ("yes" if hit else "no")
 
 
-def replaces_gene_exons_transcript(gene_exon_positions, gene_id, chimera_type,
-                                   chimera_status, gene_strand, exons, te_rank):
-    """replaces_gene_exons for an assembled transcript (exons: sorted
+def replaced_exons_transcript(gene_exon_positions, gene_id, chimera_type,
+                              chimera_status, gene_strand, exons, te_rank):
+    """replaced_exons for an assembled transcript (exons: sorted
     [(start, end)] in genome order, te_rank 1-based in transcript order),
     by the same rule as a junction call on the TE exon's own splice:
-    te_initiated replaces when a gene exon lies wholly upstream of the
-    acceptor after the TE exon, te_terminated wholly downstream of the donor
-    before it, te_exonized wholly inside one of the two introns around the
-    TE exon. So a gene exon the TE's intron skips counts, as it does for
-    the junction screens."""
-    if (chimera_status not in ("novel", "extended", "annotated")
-            or gene_id in (None, ".", "") or gene_strand not in ("+", "-")):
-        return "."
+    te_initiated, gene exons wholly upstream of the acceptor after the TE
+    exon; te_terminated, wholly downstream of the donor before it;
+    te_exonized, wholly inside one of the two introns around the TE exon.
+    None where the question does not apply."""
+    if not _applies(gene_id, chimera_status, gene_strand):
+        return None
     ex = list(exons) if gene_strand == "+" else list(exons)[::-1]  # transcript order
     i = int(te_rank) - 1
     plus = gene_strand == "+"
     if chimera_type == "te_initiated":
         if not 0 <= i < len(ex) - 1:
-            return "."
+            return None
         acceptor = ex[i + 1][0] if plus else ex[i + 1][1]
-        hit = _skipped_exon(gene_exon_positions, gene_id, acceptor, gene_strand, "up", ex[i])
+        hit = _skipped_exons(gene_exon_positions, gene_id, acceptor, gene_strand, "up", ex[i])
     elif chimera_type == "te_terminated":
         if not 0 < i < len(ex):
-            return "."
+            return None
         donor = ex[i - 1][1] if plus else ex[i - 1][0]
-        hit = _skipped_exon(gene_exon_positions, gene_id, donor, gene_strand, "down", ex[i])
+        hit = _skipped_exons(gene_exon_positions, gene_id, donor, gene_strand, "down", ex[i])
     elif chimera_type in ("te_exonized", "te_intron_retained"):
         if not 0 < i < len(ex) - 1:
-            return "."
+            return None
         g = sorted([ex[i - 1], ex[i], ex[i + 1]])
-        hit = (_gene_exons_between(gene_exon_positions, gene_id, g[0][1], g[1][0])
-               or _gene_exons_between(gene_exon_positions, gene_id, g[1][1], g[2][0]))
+        hit = (_exons_between(gene_exon_positions, gene_id, g[0][1], g[1][0])
+               + _exons_between(gene_exon_positions, gene_id, g[1][1], g[2][0]))
     else:
-        return "."
-    return "yes" if hit else "no"
+        return None
+    return sorted(set(hit))
+
+
+def replaces_gene_exons_transcript(gene_exon_positions, gene_id, chimera_type,
+                                   chimera_status, gene_strand, exons, te_rank):
+    """replaces_gene_exons for an assembled transcript: yes when
+    replaced_exons_transcript finds any (same arguments)."""
+    hit = replaced_exons_transcript(gene_exon_positions, gene_id, chimera_type,
+                                    chimera_status, gene_strand, exons, te_rank)
+    return "." if hit is None else ("yes" if hit else "no")
 
 
 def load_gene_exon_positions(path, gene_ids=None):

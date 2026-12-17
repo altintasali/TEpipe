@@ -77,12 +77,12 @@ suppressMessages({
 })
 
 args <- commandArgs(trailingOnly = TRUE)
-if (!length(args) %in% c(7, 9)) {
+if (!length(args) %in% c(7, 9, 10)) {
     stop(paste(
         "usage: chimera_candidates_explorer.R candidates.tsv.gz",
         "gene_id_to_name.tsv.gz genes.bed te.bed",
         "telocal_totals.tsv assembly_totals.tsv out.html",
-        "[candidate_shapes.tsv.gz|- min_samples]"
+        "[candidate_shapes.tsv.gz|- min_samples [glyphs.b64|-]]"
     ))
 }
 candidates_path <- args[1]
@@ -92,8 +92,10 @@ te_bed_path <- args[4]
 telocal_totals_path <- args[5]
 assembly_totals_path <- args[6]
 out_html <- args[7]
-shapes_path <- if (length(args) == 9) args[8] else "-"
-min_samples <- if (length(args) == 9) as.integer(args[9]) else 0L
+shapes_path <- if (length(args) >= 9) args[8] else "-"
+min_samples <- if (length(args) >= 9) as.integer(args[9]) else 0L
+# chimera_explorer_glyphs.py's gzipped, base64-encoded structure data
+glyphs_path <- if (length(args) == 10) args[10] else "-"
 
 # "." (or blank) -> NA, an empty DT cell -- not 0. chimera_evidence.py uses
 # "." for telocal_count specifically to keep "TElocal never ran" (NA here)
@@ -155,6 +157,14 @@ gene_label <- unname(symbols[candidates$gene_id])
 unresolved <- is.na(gene_label) | gene_label %in% c(".", "")
 gene_label[unresolved] <- candidates$gene_id[unresolved]
 
+# column 6 of the same BED files: each gene's and TE copy's strand
+read_bed_strand <- function(path) {
+    bed <- read.delim(path, header = FALSE, colClasses = "character", check.names = FALSE)
+    if (ncol(bed) < 6) return(setNames(character(0), character(0)))
+    setNames(bed[[6]], bed[[4]])
+}
+gene_strands <- read_bed_strand(genes_bed_path)
+te_strands <- read_bed_strand(te_bed_path)
 gene_loci <- read_bed_loci(genes_bed_path)
 te_loci <- read_bed_loci(te_bed_path)
 gene_locus <- unname(gene_loci[candidates$gene_id])
@@ -333,11 +343,13 @@ descriptions <- c(
           "reference annotation already has it) or antisense (the TE",
           "joined to the gene's exon on the opposite strand). See the",
           "report's guide."),
-    paste("yes: the TE takes the place of gene exons (a TE promoter that",
-          "skips the gene's first exon(s), a TE exon standing in for",
-          "internal ones, or a TE that ends the transcript before the",
-          "gene's last exon(s)); no: every gene exon on that side is kept.",
-          "\".\" for antisense."),
+    paste("yes: the TE takes the place of gene exons, from any of the gene's",
+          "transcripts -- te_initiated: every gene exon wholly upstream of the",
+          "exon the TE splices into; te_terminated: wholly downstream of the",
+          "exon that splices into the TE; te_exonized: in the introns on either",
+          "side of the TE exon. The exon the TE overlaps does not count. no:",
+          "none is lost. \".\" for antisense. Which exons: hover the cell (orange in",
+          "Structure); replaced_exons in candidate_shapes.tsv.gz."),
     paste("Where the splice joining the TE side to the gene lies: in_te,",
           "or near_te (in the same new exon, a few hundred bp from the TE;",
           "the SJ screen's near-TE route). \".\" when only the assembly",
@@ -444,7 +456,7 @@ shape_key <- function(g, t, ty, st, r) paste(g, t, ty, st, r, sep = "\t")
 
 have_cm <- shapes_path != "-" && file.exists(shapes_path)
 cm_status <- rep(if (have_cm) "." else "not run", nrow(df))
-cm_row <- cm_locus <- cm_shared <- cm_jshared <- cm_cluster <- rep(".", nrow(df))
+cm_row <- cm_locus <- cm_shared <- cm_jshared <- cm_cluster <- cm_newj <- cm_models <- rep(".", nrow(df))
 cm_mean <- cm_novel <- cm_anti <- rep(NA_real_, nrow(df))
 tetx <- NULL
 if (have_cm) {
@@ -470,6 +482,10 @@ if (have_cm) {
     cm_jshared <- ifelse(is.na(i), ".", shp$junction_shared_with[i])
     if (!"chimera_cluster" %in% names(shp)) shp$chimera_cluster <- "."
     cm_cluster <- ifelse(is.na(i), ".", shp$chimera_cluster[i])
+    if (!"new_junctions" %in% names(shp)) shp$new_junctions <- "."
+    cm_newj <- ifelse(is.na(i), ".", shp$new_junctions[i])
+    if (!"models" %in% names(shp)) shp$models <- "."
+    cm_models <- ifelse(is.na(i), ".", shp$models[i])
     # the model's span; for a shape with no model, its own evidence's
     ev_locus <- if ("evidence_locus" %in% names(shp)) shp$evidence_locus[i] else rep(".", length(i))
     cm_locus <- ifelse(is.na(i), ".",
@@ -486,6 +502,15 @@ extra <- data.frame(
     "Matrix row" = cm_row,
     "Shares model with" = cm_shared,
     "Junction shared with" = cm_jshared,
+    # drawn from Matrix row's sketch data; the cell itself carries only a flag
+    "Structure" = ifelse(cm_row == ".", "", "y"),
+    "New junctions" = cm_newj,
+    "Models" = cm_models,
+    "Gene strand" = unname(ifelse(is.na(gene_strands[candidates$gene_id]), ".",
+                                  gene_strands[candidates$gene_id])),
+    "TE strand" = unname(ifelse(is.na(te_strands[candidates$te_id]), ".",
+                                te_strands[candidates$te_id])),
+    "Pair clusters" = ".",
     check.names = FALSE, stringsAsFactors = FALSE
 )
 df <- cbind(df, extra)
@@ -534,7 +559,22 @@ descriptions <- c(descriptions,
         "counts its reads towards each, so these counts are not independent."),
     "Junction shared with" = paste(
         "Other matrix rows with one of this shape's new junctions: a read",
-        "across it counts towards Chimera-specific reads of each of them.")
+        "across it counts towards Chimera-specific reads of each of them."),
+    "Structure" = paste(
+        "A sketch of the shape's matrix row, genome left to right. Top: its",
+        "transcript models (up to three; the part inside the TE in pink) with",
+        "their new junctions as arcs above. Below: the gene's exons, every",
+        "transcript merged, with the exons the shape replaces in orange; a",
+        "dashed line marks where the TE junction joins the gene. Bottom: the",
+        "direction of transcription. Blank for a shape with no matrix row."),
+    "New junctions" = paste(
+        "The shape's junctions that no GENCODE transcript of the gene has, as",
+        "chrom:intron start-intron end:strand (1-based, as in STAR's",
+        "SJ.out.tab): the same key in any run on the same reference."),
+    "Models" = paste(
+        "The shape's transcript model ids (results/count_matrix/reference/",
+        "chimera_models.gtf and .bed, targets.tsv)."),
+    "Gene strand" = "", "TE strand" = "", "Pair clusters" = ""
 )
 
 # TE-initiated transcripts with no gene: a line each
@@ -568,6 +608,13 @@ if (!is.null(tetx) && nrow(tetx) > 0) {
     tx[["Junction shared with"]] <- tetx$junction_shared_with
     if (!"chimera_cluster" %in% names(tetx)) tetx$chimera_cluster <- rep(".", nrow(tetx))
     tx[["Chimera cluster"]] <- tetx$chimera_cluster
+    tx[["Structure"]] <- "y"
+    tx[["New junctions"]] <- if ("new_junctions" %in% names(tetx)) tetx$new_junctions else "."
+    tx[["Models"]] <- if ("models" %in% names(tetx)) tetx$models else "."
+    tx[["Gene strand"]] <- "."
+    ts <- unname(te_strands[tetx$te_id])
+    tx[["TE strand"]] <- ifelse(is.na(ts), ".", ts)
+    tx[["Pair clusters"]] <- "."
     df <- rbind(df, tx)
 }
 
@@ -577,6 +624,12 @@ if (!is.null(tetx) && nrow(tetx) > 0) {
 # shapes fold under it: matrix shapes first, then by Score. Pairs sort by the
 # best Score of any of their shapes.
 pair <- paste(df$gene_id, df[["TE insertion"]], sep = "|")
+# every chimera cluster of the pair: the explorer notes a shape whose pair has
+# others ("same gene x TE, separate cluster")
+df[["Pair clusters"]] <- ave(df[["Chimera cluster"]], pair, FUN = function(v) {
+    u <- sort(unique(v[!is.na(v) & !v %in% c(".", "")]))
+    rep(if (length(u)) paste(u, collapse = ",") else ".", length(v))
+})
 in_m <- df[["Count matrix"]] == "in matrix"
 neg <- function(x) -ifelse(is.na(x), -Inf, x)
 o <- order(pair, !in_m, neg(ifelse(in_m, df[["Mean count"]], NA)), neg(df$Score))
@@ -595,7 +648,8 @@ shapes_txt <- ifelse(rank > 1, "", ifelse(
     if (have_cm) sprintf("%d shapes, %d in matrix", n_shapes, n_in) else sprintf("%d shapes", n_shapes)))
 # the folded shapes' text, so the search box finds a pair by them too
 fold_text <- tapply(
-    paste(df$Type, df$Status, df[["Count matrix"]], df[["Shape found by"]])[rank > 1],
+    paste(df$Type, df$Status, df[["Count matrix"]], df[["Shape found by"]], df[["Chimera cluster"]],
+          df[["Matrix row"]], df[["Models"]], df[["New junctions"]])[rank > 1],
     pair_id[rank > 1], paste, collapse = " ")
 fold <- ifelse(rank == 1, unname(fold_text[as.character(pair_id)]), "")
 fold[is.na(fold)] <- ""
@@ -607,17 +661,54 @@ df <- cbind(
     data.frame(".pair" = pair_id, ".rank" = rank, ".folded" = fold,
                check.names = FALSE, stringsAsFactors = FALSE)
 )
-names(df)[names(df) == "Score"] <- "Shape score"
 descriptions <- c(
     " " = "Click to show the pair's other shapes.",
     "Pair score" = paste(
-        "The best evidence_score among the pair's shapes (Shape score of each",
-        "shape). The table opens sorted by it. A ranking of the pair's own",
-        "evidence, not a verdict -- no cutoff is drawn on it."),
+        "The best Score among the pair's shapes. Hidden: pairs are ordered by",
+        "it, while each line's Score is that shape's own. A ranking of the",
+        "pair's own evidence, not a verdict -- no cutoff is drawn on it."),
     "Shapes" = "How many shapes the pair has, and how many of them have a count-matrix row.",
     descriptions,
     ".pair" = "", ".rank" = "", ".folded" = "")
-names(descriptions)[names(descriptions) == "Score"] <- "Shape score"
+stopifnot(identical(names(descriptions), names(df)))
+# What the shape is, in one cell (its parts stay as Type / Status / Replaces exons)
+df[["Shape"]] <- paste(as.character(df$Type), as.character(df$Status), sep = " \u00b7 ")
+descriptions[["Shape"]] <- paste(
+    "Type and status of the shape, and below them whether it replaces gene exons",
+    "(hover for the rule and which exons). Type, Status and Replaces exons are",
+    "also their own columns under \"More details\".")
+
+# Column groups, in reading order, each under a header band. The first six
+# are the default view; "More details" adds every other column. A column not named here joins
+# "Annotation"; the helpers stay hidden.
+groups <- list(
+    " " = " ",
+    "Pair" = c("Gene", "TE insertion"),
+    "Shape" = c("Shape", "Structure"),
+    "Evidence" = c("Score", "Shape found by", "Samples"),
+    "Expression" = c("Mean count", "Chimera-specific reads", "Chimera cluster"),
+    "Locus" = "Shape locus",
+    "IDs" = "Matrix row",
+    "Annotation" = c("Gene locus", "TE locus", "TE subfamily", "TE family", "TE class",
+                     "TE position", "TE orientation", "TE bidirectional", "Distance",
+                     "TE mappability", "Type", "Status", "Replaces exons", "Splice site"),
+    "Screens" = c("Shapes", "Screens", "Found by", "Pair score", "Screen evidence flags",
+                  "Screen evidence count", "Corroboration flags", "Corroboration count"),
+    "CR screen" = grep("^CR ", names(df), value = TRUE),
+    "SJ screen" = grep("^SJ ", names(df), value = TRUE),
+    "Assembly" = grep("^Assembly ", names(df), value = TRUE),
+    "Support" = c("Replicated", "TElocal active", "TElocal reads"),
+    "Count matrix" = c("Count matrix", "Models", "New junctions", "Shares model with",
+                       "Junction shared with", "Antisense on gene exons"),
+    "  " = c("gene_id", "Gene strand", "TE strand", "Pair clusters", ".pair", ".rank", ".folded")
+)
+groups <- lapply(groups, function(g) intersect(g, names(df)))
+left <- setdiff(names(df), unlist(groups))
+groups[["Annotation"]] <- c(groups[["Annotation"]], left)
+groups <- groups[lengths(groups) > 0]
+ord <- unlist(groups, use.names = FALSE)
+df <- df[, ord, drop = FALSE]
+descriptions <- descriptions[ord]
 stopifnot(identical(names(descriptions), names(df)))
 df[fac_cols[fac_cols %in% names(df)]] <- lapply(df[fac_cols[fac_cols %in% names(df)]], factor)
 df[["Count matrix"]] <- factor(df[["Count matrix"]])
@@ -629,30 +720,37 @@ kids_json <- jsonlite::toJSON(kids, dataframe = "values", na = "null",
                               digits = 4, factor = "string")
 
 col0 <- function(name) which(colnames(df) == name) - 1L
-compact <- c(" ", "Gene", "TE insertion", "TE subfamily", "TE class", "TE position",
-             "Pair score", "Shapes", "Type", "Status", "Replaces exons", "Shape score",
-             "Shape found by", "CR reads", "SJ reads", "Samples", "Count matrix",
-             "Mean count", "Chimera-specific reads", "Chimera cluster", "Antisense on gene exons",
-             "Shape locus")
-# With a count matrix, Mean count and Chimera-specific reads carry the reads; the screens'
-# CR/SJ read totals move to "More details".
-if (have_cm) compact <- setdiff(compact, c("CR reads", "SJ reads"))
-always_hidden <- c("gene_id", "Screen evidence flags", "Screen evidence count",
-                   "Corroboration flags", "Corroboration count",
+compact <- unlist(groups[intersect(c("Pair", "Shape", "Evidence", "Expression", "Locus", "IDs"),
+                                     names(groups))], use.names = FALSE)
+# the pair's other shapes open from the Gene cell; Pair score is the pairs'
+# sort key (each line shows its own Score)
+always_hidden <- c(" ", "gene_id", "Screen evidence flags", "Screen evidence count",
+                   "Corroboration flags", "Corroboration count", "Pair score",
+                   "Gene strand", "TE strand", "Pair clusters",
                    ".pair", ".rank", ".folded")
 if (!have_cm) {
-    always_hidden <- c(always_hidden, "Count matrix", "Mean count", "Chimera-specific reads",
-                       "Antisense on gene exons", "Shape locus", "Matrix row",
-                       "Shares model with", "Junction shared with", "Chimera cluster")
+    always_hidden <- c(always_hidden, groups[["Count matrix"]], "Mean count",
+                       "Chimera-specific reads", "Shape locus", "Matrix row",
+                       "Chimera cluster", "Structure")
 }
+# without the count matrix the screens' read totals are the reads
+if (!have_cm) compact <- c(compact, intersect(c("CR reads", "SJ reads"), names(df)))
 details <- setdiff(colnames(df), c(compact, always_hidden))
 idx <- function(names) vapply(names, col0, integer(1), USE.NAMES = FALSE)
 
+# two header rows: the group bands, then the columns (DataTables narrows a
+# band's colspan as its columns are hidden)
 sketch <- htmltools::withTags(table(
     class = "hover tp-table",
-    thead(tr(lapply(seq_along(colnames(df)), function(i) {
-        th(colnames(df)[i], title = unname(descriptions[i]))
-    })))
+    thead(
+        tr(class = "tp-bands", lapply(names(groups), function(g) {
+            th(class = if (g == "Pair") "tp-band tp-pin" else "tp-band",
+               colspan = length(groups[[g]]), trimws(g))
+        })),
+        tr(lapply(seq_along(colnames(df)), function(i) {
+            th(colnames(df)[i], title = unname(descriptions[i]))
+        }))
+    )
 ))
 
 js_cfg <- sprintf(
@@ -670,6 +768,7 @@ js_cfg <- paste0(js_cfg, sprintf("
   function esc(v) { return String(v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
   function fmt(v, d) { return Number(v).toLocaleString('en-US', {minimumFractionDigits: d, maximumFractionDigits: d}); }
   T.cell = function(c, v, row) {
+    if (T.special && T.special[c]) return T.special[c](v, row);
     if (v === null || v === undefined || v === '' || v === 'NA') return '';
     if (num2.indexOf(c) >= 0) return fmt(v, 2);
     if (num1.indexOf(c) >= 0) {
@@ -691,7 +790,7 @@ js_cfg <- paste0(js_cfg, sprintf("
     return esc(v);
   };
 })(window.TEPIPE);",
-    cols_js(c("Pair score", "Shape score", "TE mappability", "SJ unique fraction",
+    cols_js(c("Pair score", "Score", "TE mappability", "SJ unique fraction",
               "Assembly TE vs intron depth")),
     cols_js(c("Mean count", "Chimera-specific reads", "TElocal reads", "Assembly reads")),
     cols_js(c("CR reads", "SJ reads", "CR events", "SJ events", "Distance")),
@@ -701,45 +800,277 @@ js_cfg <- paste0(js_cfg, sprintf("
               "Found by", "Shape found by", "gene_id", "Assembly transcript IDs")),
     cols_js("Gene"), col0("Junction shared with"), col0("Chimera-specific reads")))
 
+# Structure sketches, the Replaces exons / Chimera cluster / New junctions
+# cells and the strands after Gene and TE insertion (T.special, by column).
+# The sketch data (chimera_explorer_glyphs.py) is embedded gzipped and
+# unpacked by the browser once the table is up; the cells redraw then.
+ci <- function(name) if (name %in% colnames(df)) col0(name) else -1L
+geo_b64 <- if (glyphs_path != "-" && file.exists(glyphs_path))
+    paste(readLines(glyphs_path, warn = FALSE), collapse = "") else ""
+js_cfg <- paste0(js_cfg, sprintf(
+    "\nwindow.TEPIPE.cols = %s;\nwindow.TEPIPE.geoB64 = %s;\n",
+    jsonlite::toJSON(list(
+        structure = ci("Structure"), mrow = ci("Matrix row"), repl = ci("Replaces exons"), locus = ci("Shape locus"),
+        type = ci("Type"), cluster = ci("Chimera cluster"), pairCl = ci("Pair clusters"),
+        gene = ci("Gene"), geneId = ci("gene_id"), te = ci("TE insertion"),
+        gstrand = ci("Gene strand"), tstrand = ci("TE strand"), newj = ci("New junctions"),
+        shape = ci("Shape"), status = ci("Status"), found = ci("Shape found by"),
+        tesub = ci("TE subfamily"), tecls = ci("TE class"), tepos = ci("TE position"),
+        mean = ci("Mean count"), cm = ci("Count matrix"), mrowc = ci("Matrix row"),
+        models = ci("Models"), shares = ci("Shares model with"), jshared = ci("Junction shared with")),
+        auto_unbox = TRUE),
+    jsonlite::toJSON(geo_b64, auto_unbox = TRUE)),
+r"---(
+(function(T) {
+  var C = T.cols;
+  function esc(v) { return String(v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+  function q(v) { return esc(v).replace(/"/g, '&quot;'); }
+  // a cell with an explanation shown on hover/focus (one floating box, so a
+  // cell at the table's edge is not clipped by the scrolling wrapper)
+  function tip(inner, html) { return '<span class="tp-tip" tabindex="0" data-tip="' + q(html) + '">' + inner + '</span>'; }
+  T.loadGeo = function(b64, done) {
+    if (!b64 || typeof DecompressionStream === 'undefined') return;
+    var bin = atob(b64), u = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).text()
+      .then(function(t) {
+        var g = JSON.parse(t); g.idx = {};
+        g.f.forEach(function(f, i) { g.idx[f] = i; });
+        T.geo = g; if (done) done();
+      }).catch(function(e) { if (window.console) console.warn('TEpipe: structure data', e); });
+  };
+  function strand(row, col) { var s = row && col >= 0 ? row[col] : '.'; return s === '+' || s === '-' ? s : ''; }
+  function featLabel(f) {
+    var p = String(f).split(':');
+    if (p[0] === 'TETX') return p[1] + ' TE transcript';
+    return p[2] + ' ' + p[3] + ' ' + p[4] + (p[5] === 'replaces_exons' ? ' replaces' : '');
+  }
+  var RULE = {
+    te_initiated: ['upstream gene exon', 'every gene exon wholly upstream of the exon the TE splices into'],
+    te_terminated: ['downstream gene exon', 'every gene exon wholly downstream of the exon that splices into the TE'],
+    te_exonized: ['skipped gene exon', 'gene exons in the introns on either side of the TE exon'],
+    te_intron_retained: ['skipped gene exon', 'gene exons in the introns on either side of the TE exon']
+  };
+  function glyph(v, row) {
+    var g = T.geo; if (!g) return '<span class="tp-muted">…</span>';
+    var i = g.idx[v]; if (i === undefined) return '';
+    var R = g.rows[i], o = R[0], gid = C.geneId >= 0 ? row[C.geneId] : '.', G = g.genes[gid];
+    var gs = G ? G[0] : (R[3] ? R[3][2] : '+'), te = R[3] ? [R[3][0] + o, R[3][1] + o] : null;
+    var ge = G ? G[2].map(function(e) { return [e[0] + G[1], e[1] + G[1]]; }) : [];
+    var rep = {}; R[5].forEach(function(k) { rep[k] = 1; });
+    var ms = R[1].map(function(m) { return m.map(function(e) { return [e[0] + o, e[1] + o]; }); });
+    var lo = Infinity, hi = -Infinity;
+    function ext(a, b) { if (a < lo) lo = a; if (b > hi) hi = b; }
+    ms.forEach(function(m) { m.forEach(function(e) { ext(e[0], e[1]); }); });
+    ge.forEach(function(e) { ext(e[0], e[1]); });
+    if (te) ext(te[0], te[1]);
+    if (!(hi > lo)) return '';
+    var W = 270, L = 44, Rr = 4, x = function(p) { return L + (p - lo) / (hi - lo) * (W - L - Rr); };
+    var w = function(a, b) { return Math.max(1.5, x(b) - x(a)); };
+    var yM = 16, yI = yM + ms.length * 10 + 7, yD = (ge.length ? yI + 16 : yI + 4), H = yD + 6;
+    var s = '<svg class="tp-g" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="structure sketch">';
+    s += '<text x="0" y="' + (yM + 6) + '">chimera</text>';
+    ms.forEach(function(m, k) {
+      var y = yM + k * 10;
+      s += '<line class="tp-ln" x1="' + x(m[0][0]) + '" x2="' + x(m[m.length - 1][1]) + '" y1="' + (y + 3) + '" y2="' + (y + 3) + '"/>';
+      m.forEach(function(e) {
+        s += '<rect class="tp-gx" x="' + x(e[0]) + '" y="' + y + '" width="' + w(e[0], e[1]) + '" height="6" rx="1"/>';
+        if (te) { var a = Math.max(e[0], te[0]), b = Math.min(e[1], te[1]);
+          if (b > a) s += '<rect class="tp-tx" x="' + x(a) + '" y="' + y + '" width="' + w(a, b) + '" height="6" rx="1"/>'; }
+      });
+    });
+    if (ge.length) {
+      s += '<line class="tp-sep" x1="' + L + '" x2="' + (W - Rr) + '" y1="' + (yI - 4) + '" y2="' + (yI - 4) + '"/>';
+      s += '<text x="0" y="' + (yI + 6) + '">gene</text>';
+      s += '<line class="tp-ln tp-faint" x1="' + x(ge[0][0]) + '" x2="' + x(Math.max.apply(null, ge.map(function(e) { return e[1]; }))) + '" y1="' + (yI + 3) + '" y2="' + (yI + 3) + '"/>';
+      ge.forEach(function(e, k) { if (!rep[k]) s += '<rect class="tp-an" x="' + x(e[0]) + '" y="' + yI + '" width="' + w(e[0], e[1]) + '" height="6" rx="1"/>'; });
+      ge.forEach(function(e, k) { if (rep[k]) s += '<rect class="tp-rp" x="' + x(e[0]) + '" y="' + yI + '" width="' + w(e[0], e[1]) + '" height="6" rx="1"/>'; });
+    }
+    var inTE = function(p) { return te && p >= te[0] && p <= te[1]; }, guides = {}, type = C.type >= 0 ? String(row[C.type]) : '';
+    R[4].forEach(function(j) {
+      var a = j[0] + o - 1, b = j[1] + o + 1, xa = x(a), xb = x(b), h = Math.min(12, 3 + (xb - xa) / 10), t = inTE(a) || inTE(b);
+      s += '<path class="' + (t ? 'tp-ja' : 'tp-jb') + '" d="M' + xa + ' ' + (yM - 1) + ' Q' + ((xa + xb) / 2) + ' ' + (yM - 1 - 2 * h) + ' ' + xb + ' ' + (yM - 1) + '"/>';
+      if (t && ge.length && type !== 'te_exonized' && type !== 'te_intron_retained') guides[inTE(a) ? xb : xa] = 1;
+    });
+    Object.keys(guides).forEach(function(gx) { s += '<line class="tp-guide" x1="' + gx + '" x2="' + gx + '" y1="' + (yM - 1) + '" y2="' + (yI + 7) + '"/>'; });
+    var minus = gs === '-', x1 = L + 12, x2 = W - Rr - 12, tp = minus ? x1 : x2, bs = minus ? tp + 5 : tp - 5;
+    s += '<line class="tp-ln" x1="' + x1 + '" x2="' + x2 + '" y1="' + yD + '" y2="' + yD + '"/><polygon class="tp-arw" points="' + bs + ',' + (yD - 3) + ' ' + tp + ',' + yD + ' ' + bs + ',' + (yD + 3) + '"/>';
+    s += '<text x="' + L + '" y="' + (yD + 3) + '">' + (minus ? '3′' : '5′') + '</text><text x="' + (W - Rr) + '" y="' + (yD + 3) + '" text-anchor="end">' + (minus ? '5′' : '3′') + '</text>';
+    s += '</svg>';
+    if (R[2] > 3) s += '<div class="tp-small">+' + (R[2] - 3) + ' more models</div>';
+    return s;
+  }
+  function repl(v, row) {
+    if (v === null || v === undefined) return '';
+    var type = C.type >= 0 ? String(row[C.type]) : '', r = RULE[type];
+    if (!r || (v !== 'yes' && v !== 'no')) return esc(v);
+    // which exons: from the sketch data (replaced_exons in candidate_shapes.tsv.gz)
+    var ex = [], known = false, g = T.geo, i = g && C.mrow >= 0 ? g.idx[row[C.mrow]] : undefined;
+    if (i !== undefined) {
+      known = true;
+      var G = g.genes[row[C.geneId]], chrom = C.locus >= 0 ? String(row[C.locus] || '').split(':')[0] : '';
+      if (G) ex = g.rows[i][5].map(function(k) { return chrom + ':' + (G[2][k][0] + G[1]) + '-' + (G[2][k][1] + G[1]); });
+    }
+    var why = 'Replaced: ' + r[1] + ', from any of the gene\'s transcripts. The exon the TE overlaps does not count.';
+    if (v === 'yes') {
+      var more = ex.length ? ' Here (orange in Structure):' + ex.map(function(e) { return '<div class="tp-mono">' + esc(e) + '</div>'; }).join('')
+        : (known ? ' This row\'s models do not reproduce the call, so no exon is marked.' : '');
+      return tip('<span class="tp-rep">yes</span>' + (ex.length ? ' <span class="tp-small">' + ex.length + ' ' + r[0] + (ex.length > 1 ? 's' : '') + '</span>' : ''), why + more);
+    }
+    return tip('no <span class="tp-small">none lost</span>', why + ' This shape has no such exon.');
+  }
+  function cluster(v, row) {
+    if (v === null || v === undefined || v === '.' || v === '') return '';
+    var g = T.geo, c = g && g.clusters[v], head, pop;
+    if (!g) { head = ''; pop = ''; }
+    else if (!c) { head = '1 row'; pop = 'This row shares no new junction and no transcript model with another matrix row.'; }
+    else {
+      var nj = {}, nm = {};
+      c[2].forEach(function(l) {
+        var ja = g.rows[l[0]];
+        l[2].forEach(function(k) { nj[(ja[4][k][0] + ja[0]) + '-' + (ja[4][k][1] + ja[0])] = 1; });
+        l[3].forEach(function(m) { nm[m] = 1; });
+      });
+      var nJ = Object.keys(nj).length, nM = Object.keys(nm).length;
+      head = c[0] + ' rows' + (nJ || nM ? ' \u00b7 ' + [nJ ? nJ + ' shared junction' + (nJ > 1 ? 's' : '') : '',
+        nM ? nM + ' shared model' + (nM > 1 ? 's' : '') : ''].filter(Boolean).join(', ') : '');
+      pop = 'Rows are linked when they share a new junction or a transcript model: their reads overlap, so count the cluster once.' +
+        c[2].map(function(l) {
+          var a = g.f[l[0]], b = g.f[l[1]], ja = g.rows[l[0]], o = ja[0];
+          var js = l[2].map(function(k) { var j = ja[4][k]; return (j[0] + o) + '-' + (j[1] + o); });
+          return '<div class="tp-link">' + esc(featLabel(a)) + ' ↔ ' + esc(featLabel(b)) +
+            (js.length ? '<div>junctions <span class="tp-mono">' + esc(js.join(', ')) + '</span></div>' : '') +
+            (l[3].length ? '<div>models <span class="tp-mono">' + esc(l[3].join(', ')) + '</span></div>' : '') + '</div>';
+        }).join('') + (c[1] > c[2].length ? '<div class="tp-link">and ' + (c[1] - c[2].length) + ' more linked pairs</div>' : '');
+    }
+    var sib = C.pairCl >= 0 ? String(row[C.pairCl] || '.').split(',').filter(function(k) { return k !== '.' && k !== v; }) : [];
+    var id = '<button type="button" class="tp-cl" data-c="' + q(v) + '" title="List this cluster\'s rows">' + esc(v) + '</button>';
+    var out = id + (head ? '<div class="tp-small">' + (pop ? tip(head, pop + ' Click the cluster id to list its rows.') : head) + '</div>' : '');
+    if (sib.length) out += '<div class="tp-note">Same gene × TE as ' + esc(sib.join(', ')) + ': separate, no shared junction or model.</div>';
+    return out;
+  }
+  function newj(v) {
+    if (v === null || v === undefined || v === '.' || v === '') return '';
+    var ks = String(v).split(',');
+    return tip('<span class="tp-mono">' + esc(ks[0]) + '</span>' + (ks.length > 1 ? ' <span class="tp-small">+' + (ks.length - 1) + '</span>' : ''),
+      ks.length + ' new junction' + (ks.length > 1 ? 's' : '') + ' (chrom:intron start-end:strand):' +
+      ks.map(function(k) { return '<div class="tp-mono">' + esc(k) + '</div>'; }).join(''));
+  }
+  T.special = {};
+  T.kids = {};
+  T.kidRows.forEach(function(r) { (T.kids[r[T.pairCol]] = T.kids[r[T.pairCol]] || []).push(r); });
+  if (C.structure >= 0) T.special[C.structure] = function(v, row) { return v === 'y' && C.mrow >= 0 ? glyph(row[C.mrow], row) : ''; };
+  if (C.repl >= 0) T.special[C.repl] = repl;
+  if (C.cluster >= 0) T.special[C.cluster] = cluster;
+  if (C.newj >= 0) T.special[C.newj] = newj;
+  function copyBtn(v, what) { return '<button type="button" class="tp-copy" data-c="' + q(v) + '" aria-label="Copy ' + what + '">Copy</button>'; }
+  function moreText(p) { var n = (T.kids[p] || []).length; return n + ' more shape' + (n > 1 ? 's' : ''); }
+  T.moreText = moreText;
+  if (C.gene >= 0) T.special[C.gene] = function(v, row) {
+    var s = strand(row, C.gstrand), gid = C.geneId >= 0 ? row[C.geneId] : '.', kid = row[T.rankCol] > 1;
+    var out = (kid && !T.flat ? '<span class="tp-branch">└</span> ' : '') +
+      '<span class="tp-gene">' + esc(v) + '</span>' + (s ? ' <span class="tp-small">(' + s + ')</span>' : '');
+    if (gid && gid !== '.') out += '<div class="tp-small tp-mono">' + esc(gid) + '</div>';
+    if (!kid && !T.flat && T.kids[row[T.pairCol]]) out += '<div><span class="tp-togl" role="button" tabindex="0">▸ ' + moreText(row[T.pairCol]) + '</span></div>';
+    return out;
+  };
+  if (C.te >= 0) T.special[C.te] = function(v, row) {
+    var s = strand(row, C.tstrand), sub = [C.tesub, C.tecls, C.tepos].map(function(k) { return k >= 0 ? row[k] : null; })
+      .filter(function(x) { return x && x !== '.'; }).join(' · ');
+    return '<span class="tp-mono">' + esc(v) + '</span>' + (s ? ' <span class="tp-small">(' + s + ')</span>' : '') +
+      (sub ? '<div class="tp-small">' + esc(sub) + '</div>' : '');
+  };
+  if (C.shape >= 0) T.special[C.shape] = function(v, row) {
+    var r = C.repl >= 0 ? repl(row[C.repl], row) : '';
+    return esc(v) + (r && r !== '.' ? '<div class="tp-small">' + r + '</div>' : '');
+  };
+  if (C.found >= 0) T.special[C.found] = function(v) {
+    if (!v || v === '.') return '';
+    return String(v).split('+').map(function(x) { return '<span class="tp-chip">' + esc(x === 'assembly' ? 'asm' : x) + '</span>'; }).join('');
+  };
+  if (C.mean >= 0) T.special[C.mean] = function(v, row) {
+    var st = C.cm >= 0 ? String(row[C.cm]) : 'in matrix';
+    if (st !== 'in matrix' && st !== '.' && st !== 'not run') return '<span class="tp-pill tp-nm">not in count matrix · ' + esc(st) + '</span>';
+    return v === null || v === undefined || v === '' ? '' : Number(v).toLocaleString('en-US', {minimumFractionDigits: 1, maximumFractionDigits: 1});
+  };
+  [C.locus, C.mrowc].forEach(function(k, n) {
+    if (k >= 0) T.special[k] = function(v) {
+      if (!v || v === '.') return '';
+      return '<span class="tp-mono' + (n ? ' tp-rid' : '') + '">' + esc(v) + '</span>' + copyBtn(v, n ? 'matrix row id' : 'locus');
+    };
+  });
+  // other matrix rows, one per line, styled like Matrix row
+  [C.shares, C.jshared].forEach(function(k) {
+    if (k >= 0) T.special[k] = function(v) {
+      if (!v || v === '.') return '';
+      return String(v).split(',').map(function(f) { return '<div class="tp-mono tp-rid">' + esc(f) + '</div>'; }).join('');
+    };
+  });
+  if (C.models >= 0) T.special[C.models] = function(v) {
+    if (!v || v === '.') return '';
+    return String(v).split(',').map(function(m) { return '<span class="tp-mono">' + esc(m) + '</span>'; }).join(' ');
+  };
+  // the floating explanation box
+  function setup() {
+    var box = document.createElement('div'); box.className = 'tp-pop'; box.setAttribute('role', 'tooltip'); document.body.appendChild(box);
+    function show(el) {
+      box.innerHTML = el.getAttribute('data-tip'); box.style.display = 'block';
+      var r = el.getBoundingClientRect(), bw = box.offsetWidth, bh = box.offsetHeight;
+      var left = Math.max(8, Math.min(r.left, window.innerWidth - bw - 8));
+      var top = r.bottom + 6 + bh > window.innerHeight - 8 ? r.top - bh - 6 : r.bottom + 6;
+      box.style.left = left + 'px'; box.style.top = Math.max(8, top) + 'px';
+    }
+    function hide() { box.style.display = 'none'; }
+    document.addEventListener('mouseover', function(e) { var t = e.target.closest && e.target.closest('.tp-tip'); if (t) show(t); });
+    document.addEventListener('mouseout', function(e) { var t = e.target.closest && e.target.closest('.tp-tip'); if (t) hide(); });
+    document.addEventListener('focusin', function(e) { var t = e.target.closest && e.target.closest('.tp-tip'); if (t) show(t); });
+    document.addEventListener('focusout', hide);
+    window.addEventListener('scroll', hide, true);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', setup); else setup();
+})(window.TEPIPE);
+)---")
+
 # Folded shapes are DataTables child rows, built from window.TEPIPE.kids with
 # one <td> per visible column, so they line up with the pair's line and stay
 # under it whatever the sort. "One line per shape" adds them as ordinary
 # rows (every column filter then sees them); export can take every shape.
-callback <- DT::JS("
+callback <- DT::JS(r"---(
 var T = window.TEPIPE;
 // one table, scrolled by its wrapper: DataTables' scrollX draws the header as
 // a second table whose widths go stale (fonts loading, column toggles)
-$(table.table().node()).wrap('<div class=\"tp-scroll\"></div>');
-T.kids = {};
-T.kidRows.forEach(function(r) { (T.kids[r[T.pairCol]] = T.kids[r[T.pairCol]] || []).push(r); });
-function esc(v) {
-  if (v === null || v === undefined) return '';
-  return String(v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-}
+$(table.table().node()).wrap('<div class="tp-scroll"></div>');
+if (T.geoB64) T.loadGeo(T.geoB64, function() { table.rows().invalidate('data').draw(false); reopen(); });
 function kidRows(p) {
   var vis = table.columns().visible().toArray();
-  // each column's own classes (right-aligned numbers, the toggle column), so
+  // each column's own classes (right-aligned numbers, pinned columns), so
   // the folded rows line up with the pair's line
   var cls = table.settings()[0].aoColumns.map(function(col) { return col.sClass || ''; });
   return (T.kids[p] || []).map(function(r) {
-    var tr = $('<tr class=\"tp-kid\"></tr>');
-    for (var c = 0; c < r.length; c++) if (vis[c]) tr.append($('<td></td>').addClass(cls[c])
-      .html(c === T.toggleCol ? '<span class=\"tp-branch\">\u2514</span>' : T.cell(c, r[c], r)));
+    var tr = $('<tr class="tp-kid"></tr>');
+    for (var c = 0; c < r.length; c++) if (vis[c]) tr.append($('<td></td>').addClass(cls[c]).html(T.cell(c, r[c], r)));
     return tr;
   });
+}
+function toggleText(row, open) {
+  $('.tp-togl', row.node()).text((open ? '▾ ' : '▸ ') + T.moreText(row.data()[T.pairCol]));
+}
+// Gene and TE insertion stay in view when the table scrolls sideways
+function pin() {
+  var w = $(table.table().header()).find('tr').last().find('th.tp-pin').first().outerWidth() || 0;
+  $(table.table().node()).find('.tp-pin2').css('left', w + 'px');
 }
 function openRow(row) {
   var d = row.data(); if (!d || d[T.rankCol] > 1 || !T.kids[d[T.pairCol]]) return;
   row.child(kidRows(d[T.pairCol])).show();
-  $(row.node()).addClass('tp-open');
-  $('td', row.node()).eq(0).text('\\u25be ' + T.kids[d[T.pairCol]].length);
+  $(row.node()).addClass('tp-open'); toggleText(row, true); pin();
 }
 function closeRow(row) {
-  var d = row.data(); row.child.hide(); $(row.node()).removeClass('tp-open');
-  if (d && T.kids[d[T.pairCol]]) $('td', row.node()).eq(0).text('\\u25b8 ' + T.kids[d[T.pairCol]].length);
+  row.child.hide(); $(row.node()).removeClass('tp-open'); toggleText(row, false);
 }
 function reopen() {
   table.rows('.tp-open').every(function() { this.child(kidRows(this.data()[T.pairCol])).show(); });
+  pin();
 }
 T.allKids = function() { return T.kidRows; };
 T.setFlat = function(on) {
@@ -747,25 +1078,37 @@ T.setFlat = function(on) {
   table.rows('.tp-open').every(function() { closeRow(this); });
   if (on) table.rows.add(T.allKids());
   else table.rows(function(i, d) { return d[T.rankCol] > 1; }).remove();
-  T.flat = on; table.column(T.toggleCol).visible(!on);
+  T.flat = on;
   // one line per shape: each pair's lines together, its leading shape first
   if (on) table.order(T.pairOrder);
+  table.rows().invalidate('data');
   table.draw();
 };
-T.setMore = function(on) { T.more = on; table.columns(T.details).visible(on); reopen(); };
-table.on('click', 'tbody td', function() {
+T.setMore = function(on) { table.columns(T.details).visible(on); reopen(); };
+T.setGlyph = function(hide) { if (T.cols.structure >= 0) table.column(T.cols.structure).visible(!hide); reopen(); };
+table.on('click keydown', 'tbody .tp-togl', function(e) {
+  if (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ') return;
+  e.preventDefault();
   var tr = $(this).closest('tr'); if (tr.hasClass('tp-kid') || T.flat) return;
-  if (table.cell(this).index() && table.cell(this).index().column !== T.toggleCol) return;
   var row = table.row(tr); if (row.child.isShown()) closeRow(row); else openRow(row);
 });
+table.on('click', 'tbody .tp-copy', function() {
+  var b = $(this), t = b.attr('data-c');
+  var done = function() { b.text('Copied'); setTimeout(function() { b.text('Copy'); }, 1200); };
+  if (navigator.clipboard) navigator.clipboard.writeText(t).then(done, function() { b.text('Copy blocked'); });
+});
+// a cluster id lists that cluster's rows (the search box also opens folded shapes)
+table.on('click', 'tbody .tp-cl', function() { table.search($(this).attr('data-c')).draw(); });
+table.on('column-visibility.dt', pin);
 // a search that matches a folded shape opens its pair
 table.on('draw', function() {
+  pin();
   var q = table.search().toLowerCase(); if (!q || T.flat) return;
   table.rows({page: 'current'}).every(function() {
     var d = this.data(); if (d[T.foldCol] && String(d[T.foldCol]).toLowerCase().indexOf(q) >= 0 && !this.child.isShown()) openRow(this);
   });
 });
-")
+)---")
 
 # copy / CSV / Excel: the lines the filters keep, or every shape when the
 # export switch says so (the folded shapes are added for the export, then
@@ -780,9 +1123,9 @@ export_btn <- function(kind) {
                 if (tmp) T.setFlat(false);
               }", c(copy = "copyHtml5", csv = "csvHtml5", excel = "excelHtml5")[[kind]])))
 }
-switch_btn <- function(text_off, text_on, js_set) {
+switch_btn <- function(text_off, text_on, js_set, class = "") {
     # extend = "": a plain button (DT's R side needs the field on every button)
-    list(extend = "", text = text_off, action = DT::JS(sprintf(
+    list(extend = "", text = text_off, className = class, action = DT::JS(sprintf(
         "function(e, dt, node) {
            var on = !$(node).hasClass('tp-on'); $(node).toggleClass('tp-on', on);
            dt.button(node).text(on ? %s : %s);
@@ -790,11 +1133,14 @@ switch_btn <- function(text_off, text_on, js_set) {
          }", jsonlite::toJSON(text_on, auto_unbox = TRUE),
         jsonlite::toJSON(text_off, auto_unbox = TRUE), js_set)))
 }
-buttons <- list(
-    switch_btn("More details", "Fewer details", "window.TEPIPE.setMore"),
-    switch_btn("One line per shape", "One line per pair", "window.TEPIPE.setFlat"),
-    switch_btn("Export: lines shown", "Export: all shapes", "(function(on){window.TEPIPE.exportAll = on;})"),
-    export_btn("copy"), export_btn("csv"), export_btn("excel")
+# view switches, then the export group (its scope switch and the three exports)
+buttons <- c(
+    if (have_cm) list(switch_btn("Hide structure", "Show structure", "window.TEPIPE.setGlyph")),
+    list(switch_btn("More details", "Fewer details", "window.TEPIPE.setMore"),
+         switch_btn("One line per shape", "One line per pair", "window.TEPIPE.setFlat"),
+         list(extend = "", text = "Export", className = "tp-exp-label", action = DT::JS("function() {}")),
+         switch_btn("Lines shown", "All shapes", "(function(on){window.TEPIPE.exportAll = on;})"),
+         export_btn("copy"), export_btn("csv"), export_btn("excel"))
 )
 
 n_pairs <- nrow(heads)
@@ -819,10 +1165,13 @@ widget <- DT::datatable(
         autoWidth = FALSE,
         columnDefs = list(
             list(visible = FALSE, targets = idx(c(always_hidden, details))),
-            list(className = "tp-helper", targets = idx(c(" ", ".pair", ".rank", ".folded"))),
-            list(className = "tp-toggle", orderable = FALSE, searchable = FALSE, targets = col0(" ")),
+            list(className = "tp-helper", targets = idx(intersect(c(" ", ".pair", ".rank", ".folded",
+                                                                     "Structure"), colnames(df)))),
+            list(className = "tp-pin", targets = col0("Gene")),
+            list(className = "tp-pin tp-pin2", targets = col0("TE insertion")),
+            list(orderable = FALSE, searchable = FALSE, targets = idx(intersect("Structure", colnames(df)))),
             list(className = "dt-right", targets = idx(intersect(c(
-                "Pair score", "Shape score", "CR reads", "SJ reads", "Samples", "Mean count",
+                "Pair score", "Score", "CR reads", "SJ reads", "Samples", "Mean count",
                 "Chimera-specific reads", "Antisense on gene exons"), colnames(df)))),
             list(targets = "_all", render = DT::JS(
                 "function(d, t, r, m) { return t === 'display' ? window.TEPIPE.cell(m.col, d, r) : d; }"))
@@ -841,11 +1190,17 @@ header <- htmltools::div(
     htmltools::tags$summary("Navigation help"),
     htmltools::p(
         "One line per pair: its count-matrix shape with the most reads, or its",
-        "strongest shape when none has a matrix row. Click ▸ for the pair's",
-        "other shapes; \"One line per shape\" lists them all as rows, and \"More",
-        "details\" shows every evidence column. Pairs sort by Pair score (hover a",
-        "header for what a column means): it ranks each pair's own evidence and is",
-        "not a verdict. The search box also finds folded shapes."),
+        "strongest shape when none has a matrix row. Click \"▸ N more shapes\" under",
+        "the gene for the pair's other shapes; \"One line per shape\" lists them all",
+        "as rows. Columns come in groups (Pair, Shape, Evidence, Expression, Locus,",
+        "IDs); Gene and TE insertion stay in view when you scroll sideways. \"More",
+        "details\" shows every other column. Score is each shape's own; pairs",
+        "are ordered by their best shape's Score (hover a header for what a column",
+        "means). It ranks each pair's own evidence and is not a verdict. The search",
+        "box also finds folded shapes and any id: gene ids, matrix rows (CHIM:...),",
+        "model ids, junctions, clusters (click a cluster id to list its rows).",
+        "Dotted cells explain themselves on hover. Export: Copy, CSV and Excel take",
+        "the lines shown, or every shape with \"All shapes\"."),
     htmltools::p(class = "tp-src", htmltools::code(candidates_path)),
     htmltools::div(
     class = "tp-legend",
@@ -866,6 +1221,15 @@ header <- htmltools::div(
         "Rows that share a junction or a model form one Chimera cluster: count",
         "significant rows once per cluster.",
         "Gene, TE and Shape locus are ready to paste into IGV."),
+    if (have_cm) htmltools::div(htmltools::strong("Structure:"),
+        "the shape's matrix row, genome left to right:",
+        htmltools::span(class = "tp-sw", style = "background:var(--te)"), "model exon inside the TE",
+        htmltools::span(class = "tp-sw", style = "background:var(--gx)"), "other model exon",
+        htmltools::span(class = "tp-sw", style = "background:var(--an)"), "gene exons, all transcripts merged",
+        htmltools::span(class = "tp-sw", style = "background:var(--rp)"), "gene exon the shape replaces.",
+        "Arcs: new junctions (pink when one end is in the TE). Dashed line: where the TE",
+        "junction joins the gene; the exons it replaces lie on the TE's side of it.",
+        "5\u2032 \u25b8 3\u2032: direction of transcription."),
     htmltools::div(htmltools::strong("Acronyms:"), "TE = transposable element; cr =",
         "chimeric-reads screen (STAR), sj = SJ.out.tab screen (STAR), assembly =",
         "StringTie screen. A blank CR or SJ cell: that screen did not find the shape.")
@@ -888,11 +1252,13 @@ fonts <- if (dir.exists(font_dir)) paste0(
 css <- paste0(fonts, "
 :root { --bg:#f7f8f7; --panel:#ffffff; --fg:#1d2320; --muted:#5d6862; --line:#dfe4e1; --line2:#eef1ef;
   --accent:#1f6f5c; --accent-soft:#e2f0eb; --child:#f4f7f5; --out:#8a5a14; --out-soft:#f7ecda;
+  --te:#b0417f; --gx:#2f6f9f; --an:#a9b3bd; --rp:#c8661a;
   --sans:'IBM Plex Sans',-apple-system,'Segoe UI','Helvetica Neue',Helvetica,Arial,sans-serif;
   --mono:'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace; }
 @media (prefers-color-scheme: dark) { :root { --bg:#131715; --panel:#1a1f1c; --fg:#e4e9e6; --muted:#9aa6a0;
   --line:#2d3531; --line2:#232a26; --accent:#6cc4a8; --accent-soft:#1f3a31; --child:#161b18;
-  --out:#e0b36a; --out-soft:#3a2e1b; color-scheme: dark; } }
+  --out:#e0b36a; --out-soft:#3a2e1b; --te:#e07ab4; --gx:#6aa9d8; --an:#56606a; --rp:#e8944f;
+  color-scheme: dark; } }
 html, body { background: var(--bg) !important; color: var(--fg); }
 body { margin: 0; padding: 24px max(16px, 2vw) 40px; font-family: var(--sans); font-size: 14px; line-height: 1.45; }
 body, table.dataTable, .dataTables_wrapper { font-family: var(--sans) !important; color: var(--fg); }
@@ -930,8 +1296,25 @@ table.dataTable tbody td { padding: 7px 10px !important; border-top: 1px solid v
 table.dataTable tbody tr { background: var(--panel) !important; color: var(--fg); }
 table.dataTable.hover tbody tr:hover, table.dataTable tbody tr:hover > td { background: var(--line2) !important; }
 table.dataTable tbody tr.tp-kid td { background: var(--child) !important; }
-td.tp-toggle { cursor: pointer; color: var(--accent); font-weight: 600; }
-tr.tp-kid td.tp-toggle { cursor: default; }
+th.tp-band { font-size: 10.5px !important; letter-spacing: .08em; text-transform: uppercase; color: var(--fg) !important;
+  background: var(--line2) !important; border-left: 1px solid var(--line); padding: 4px 10px !important; }
+.tp-pin { position: sticky; left: 0; z-index: 2; background: var(--panel); }
+table.dataTable tbody tr.tp-kid td.tp-pin { background: var(--child) !important; }
+table.dataTable thead th.tp-pin { z-index: 3; }
+.tp-pin2 { box-shadow: inset -1px 0 0 var(--line), 6px 0 8px -6px rgba(0,0,0,.18); }
+.tp-togl { cursor: pointer; color: var(--accent); font-size: 12px; font-weight: 600; }
+.tp-togl:focus-visible, .tp-cl:focus-visible, .tp-copy:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tp-chip { display: inline-block; font-family: var(--mono); font-size: 11px; border: 1px solid var(--line);
+  border-radius: 4px; padding: 0 5px; margin-right: 3px; }
+.tp-pill.tp-nm { background: var(--line2); color: var(--muted); }
+.tp-cl { font: inherit; font-family: var(--mono); font-size: 12px; background: none; border: 0; padding: 0;
+  color: var(--fg); border-bottom: 1px dotted var(--muted); cursor: pointer; }
+.tp-copy { font: inherit; font-size: 11px; margin-left: 6px; padding: 0 6px; border: 1px solid var(--line);
+  border-radius: 4px; background: var(--panel); color: var(--muted); cursor: pointer; }
+.tp-rid { font-size: 11.5px; color: var(--muted); }
+.dataTables_wrapper .dt-buttons .dt-button.tp-exp-label { margin-left: 12px !important; border: 0 !important;
+  border-left: 1px solid var(--line) !important; border-radius: 0 !important; background: none !important;
+  color: var(--muted) !important; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; cursor: default; }
 .tp-branch { color: var(--muted); font-weight: 400; padding-left: 4px; }
 .tp-pill { display: inline-block; font-size: 11px; padding: 1px 8px; border-radius: 999px; white-space: nowrap; }
 .tp-in { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
@@ -941,6 +1324,25 @@ tr.tp-kid td.tp-toggle { cursor: default; }
 .tp-muted { color: var(--muted); font-style: italic; }
 .tp-shared { display: inline-block; font-size: 10px; padding: 0 6px; margin-right: 4px; border-radius: 999px;
   background: var(--out-soft); color: var(--out); font-weight: 600; cursor: help; }
+.tp-g { display: block; }
+.tp-g text { fill: var(--muted); font-size: 9px; font-family: var(--sans); }
+.tp-g .tp-ln { stroke: var(--muted); stroke-width: 1; } .tp-g .tp-faint { opacity: .5; }
+.tp-g .tp-gx { fill: var(--gx); } .tp-g .tp-tx { fill: var(--te); } .tp-g .tp-an { fill: var(--an); }
+.tp-g .tp-rp { fill: var(--rp); } .tp-g .tp-sep { stroke: var(--line); }
+.tp-g .tp-ja { fill: none; stroke: var(--te); stroke-width: 1; }
+.tp-g .tp-jb { fill: none; stroke: var(--gx); stroke-width: .8; opacity: .7; }
+.tp-g .tp-guide { stroke: var(--fg); stroke-width: .8; stroke-dasharray: 2 2; opacity: .55; }
+.tp-g .tp-arw { fill: var(--muted); }
+.tp-small { color: var(--muted); font-size: 11.5px; }
+.tp-rep { color: var(--rp); font-weight: 600; }
+.tp-note { color: var(--rp); font-size: 11.5px; white-space: normal; max-width: 240px; margin-top: 2px; }
+.tp-tip { cursor: help; border-bottom: 1px dotted var(--muted); }
+.tp-tip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tp-pop { display: none; position: fixed; z-index: 1000; max-width: 380px; padding: 8px 10px; border-radius: 6px;
+  background: var(--fg); color: var(--bg); font-size: 12px; line-height: 1.45; white-space: normal;
+  box-shadow: 0 2px 10px rgba(0,0,0,.2); }
+.tp-pop .tp-mono { font-size: 11.5px; } .tp-pop .tp-link { margin-top: 5px; }
+.tp-legend .tp-sw { display: inline-block; width: 16px; height: 7px; border-radius: 2px; vertical-align: middle; margin: 0 4px 0 8px; }
 .dataTables_wrapper .dataTables_paginate .paginate_button { color: var(--fg) !important; border-radius: 6px; }
 .dataTables_wrapper .dataTables_paginate .paginate_button.current { background: var(--accent-soft) !important;
   color: var(--accent) !important; border: 1px solid var(--accent) !important; }

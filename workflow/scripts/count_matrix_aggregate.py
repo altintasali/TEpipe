@@ -56,6 +56,15 @@ Writes:
               new_splices (chimera / TE-transcript rows with --parts: how
               many of the row's junctions no GENCODE transcript of the gene
               has; 0 = no chimera-specific read is possible).
+              new_junctions (chimera / TE-transcript rows with --parts: those
+              junctions as chrom:intron_start-intron_end:strand, 1-based
+              intron coordinates as in STAR's SJ.out.tab, ","-joined; the
+              same key in any run on the same reference).
+              replaced_exons (chimera rows with --model-gtf, --exons,
+              --genes-bed and --te-bed: the gene exons the row replaces,
+              chrom:start-end 1-based, ","-joined; "none" for a row that
+              replaces none; "." where it does not apply or the row's
+              models do not reproduce its replaces_exons call).
               chimera_cluster (chimera / TE-transcript rows: CC000001, ...;
               rows linked by a shared model or a shared new junction, through
               chains, share an id: likely the same chimeric RNA, resting on
@@ -65,10 +74,12 @@ Writes:
               chimera_status, replaces_gene_exons) with its matrix row
               (feature, "." for none), reason (count_matrix_reference.py
               shape_status.tsv: modelled or why not), mean_count and
-              new_splices (the row's new junctions), mean_novel_reads
+              new_splices (the row's new junctions), new_junctions and
+              replaced_exons (as in --features), mean_novel_reads
               (--out-novel, mean over samples) and
               mean_chimera_specific_reads (--out-specific, mean over samples;
               empty without a row or a new splice) and
+              models (its transcript model ids, ","-joined),
               shares_model_with (the other CHIM: rows its models also count
               towards, ","-joined; "." none), junction_shared_with (the
               other rows with one of its new junctions: a read across it
@@ -90,7 +101,8 @@ import sys
 import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from chimera_exon_context import chimera_id
+from chimera_exon_context import (chimera_id, load_gene_exon_positions, replaced_exons,
+                                  replaced_exons_transcript)
 from gz_io import open_write
 
 CAND_COLS = ["chimera_status", "replaces_gene_exons", "splice_site", "te_position",
@@ -159,6 +171,107 @@ def annotate(info, a):
     return info[cols].fillna(".")
 
 
+def gtf_exons(path):
+    """{transcript_id: sorted [(start, end)]} from a GTF's exon lines (1-based)."""
+    import re
+    from gz_io import open_read
+    out = {}
+    with open_read(path) as fh:
+        for line in fh:
+            f = line.rstrip("\n").split("\t")
+            if len(f) > 8 and f[2] == "exon":
+                m = re.search(r'transcript_id "([^"]+)"', f[8])
+                if m:
+                    out.setdefault(m.group(1), []).append((int(f[3]), int(f[4])))
+    return {k: sorted(v) for k, v in out.items()}
+
+
+def bed_by_id(path, keep):
+    """{id: (chrom, start, end, strand)} for the ids in keep, from a BED
+    file keyed on column 4 (0-based start, as written). te.bed is
+    genome-wide, so only the wanted ids are kept."""
+    out = {}
+    with open(path) as fh:
+        for line in fh:
+            f = line.rstrip("\n").split("\t")
+            if len(f) >= 6 and f[3] in keep:
+                out[f[3]] = (f[0], int(f[1]), int(f[2]), f[5])
+    return out
+
+
+def model_replaced_exons(gx, m, exons, gene_strand, te):
+    """The gene exons one chimera model replaces, by the rule its source's
+    screen used: the junction screens' rule on the model's TE junction(s)
+    for a junction-built model, the assembly screen's rule on the TE exon
+    for an assembled one. None where it does not apply (no TE exon, an
+    antisense model)."""
+    if te is None or not exons:
+        return None
+    tx = exons if gene_strand == "+" else exons[::-1]
+    ov = [i for i, (s, e) in enumerate(tx) if s <= te[2] and te[1] < e]
+    if not ov:
+        return None
+    ct = m.chimera_type
+    if ct == "te_initiated":
+        i = ov[0]
+    elif ct == "te_terminated":
+        i = ov[-1]
+    else:
+        inner = [k for k in ov if 0 < k < len(tx) - 1]
+        i = inner[0] if inner else ov[0]
+    if not str(m.source).startswith("junction"):
+        return replaced_exons_transcript(gx, m.gene_id, ct, m.chimera_status, gene_strand,
+                                         exons, i + 1)
+    pairs = []
+    if ct == "te_initiated" and i < len(tx) - 1:
+        pairs = [(tx[i], tx[i + 1])]
+    elif ct == "te_terminated" and i > 0:
+        pairs = [(tx[i - 1], tx[i])]
+    elif ct == "te_exonized" and 0 < i < len(tx) - 1:
+        pairs = [(tx[i - 1], tx[i]), (tx[i], tx[i + 1])]
+    hits = []
+    for x, y in pairs:
+        g1, g2 = sorted([x, y])
+        s, e = g1[1] + 1, g2[0] - 1   # the intron, 1-based
+        d, acc = (s - 1, e + 1) if gene_strand != "-" else (e + 1, s - 1)
+        hits.append(replaced_exons(gx, m.gene_id, ct, m.chimera_status, gene_strand, d, acc))
+    if not hits or all(h is None for h in hits):
+        return None
+    return sorted({x for h in hits if h for x in h})
+
+
+def replaced_by_row(a, pm):
+    """{feature: replaced_exons text} for chimera rows: the union over the
+    row's models whose own result agrees with the row's replaces_exons
+    call ("none" when they agree it replaces none); "." when no model
+    reproduces the call (an assembled transcript whose TE overlaps several
+    exons can be typed on another one)."""
+    pm = pm[pm.gene_id != "."]
+    genes = bed_by_id(a.genes_bed, set(pm.gene_id))
+    tes = bed_by_id(a.te_bed, set(pm.te_id))
+    gx = load_gene_exon_positions(a.exons, set(pm.gene_id))
+    exons = gtf_exons(a.model_gtf)
+    out = {}
+    for f, g in pm.groupby("feature"):
+        call = g.replaces_gene_exons.iloc[0]
+        union, agree = set(), False
+        for m in g.itertuples():
+            gs = genes.get(m.gene_id, (None, 0, 0, "."))[3]
+            hit = model_replaced_exons(gx, m, exons.get(m.model_id, []), gs, tes.get(m.te_id))
+            got = "." if hit is None else ("yes" if hit else "no")
+            if got == call and call in ("yes", "no"):
+                agree = True
+                union.update(hit)
+        chrom = g.chrom.iloc[0] if "chrom" in g else genes.get(g.gene_id.iloc[0], (".",))[0]
+        if not agree:
+            out[f] = "."
+        elif call == "no":
+            out[f] = "none"
+        else:
+            out[f] = ",".join(f"{chrom}:{s + 1}-{e}" for s, e in sorted(union))
+    return out
+
+
 def chimera_clusters(info, t2f, junction_shared):
     """Chimera and TE-transcript rows linked by a shared model (a target
     counted towards both) or a shared new junction, followed through chains,
@@ -206,6 +319,10 @@ def main():
     ap.add_argument("--out-novel", help="fragments on the chimera rows' new parts")
     ap.add_argument("--out-specific", help="fragments spliced across the rows' new junctions")
     ap.add_argument("--parts", help="count_matrix_reference.py novel_parts.tsv (new junctions per model)")
+    ap.add_argument("--model-gtf", help="count_matrix_reference.py chimera_models.gtf (exons per model)")
+    ap.add_argument("--exons", help="results/reference/exons.bed (the gene exons replaced_exons is judged on)")
+    ap.add_argument("--genes-bed", help="results/reference/genes.bed (gene strand)")
+    ap.add_argument("--te-bed", help="results/reference/te.bed (TE copies)")
     ap.add_argument("--shape-status", help="count_matrix_reference.py shape_status.tsv")
     ap.add_argument("--out-shapes", help="per candidate shape: matrix row, counts, reason")
     a = ap.parse_args()
@@ -233,6 +350,7 @@ def main():
     # models). A row with none (an extension, a retained intron) has no read
     # only it can produce: no chimera-specific count.
     n_new = {}
+    new_keys = {}
     # rows that have one of this row's new junctions: a read across it counts
     # for each of them in --out-specific (salmon gives it to one)
     junction_shared = {}
@@ -242,11 +360,19 @@ def main():
             pm.gene_id, pm.te_id, pm.chimera_type, pm.chimera_status, pm.replaces_gene_exons)]
         parts = pd.read_csv(a.parts, sep="\t", dtype=str).set_index("model_id")
         pj, pc = parts.junctions, parts.chrom
+        ps = parts.strand
         by_j = {}
         for f, mids in pm.groupby("feature").model_id:
             js = {(pc.get(mid), j) for mid in mids for j in str(pj.get(mid, ".")).split(",")
                   if j not in (".", "nan")}
             n_new[f] = len(js)
+            # novel_parts.tsv: last exon base - last intron base; the key
+            # uses the intron (first-last base, 1-based), as SJ.out.tab does
+            strand = {ps.get(mid) for mid in mids} - {None}
+            st = strand.pop() if len(strand) == 1 else "."
+            keys = sorted(((c, int(j.split("-")[0]) + 1, int(j.split("-")[1])) for c, j in js),
+                          key=lambda k: (k[0], k[1], k[2]))
+            new_keys[f] = ",".join(f"{c}:{s}-{e}:{st}" for c, s, e in keys) or "."
             for j in js:
                 by_j.setdefault(j, set()).add(f)
         for fs in by_j.values():
@@ -254,6 +380,9 @@ def main():
                 junction_shared.setdefault(f, set()).update(fs - {f})
         info["new_splices"] = info.feature.map(n_new).fillna(".").map(
             lambda v: v if v == "." else str(int(v)))
+        info["new_junctions"] = info.feature.map(new_keys).fillna(".")
+        if a.model_gtf and a.exons and a.genes_bed and a.te_bed:
+            info["replaced_exons"] = info.feature.map(replaced_by_row(a, pm)).fillna(".")
     info["chimera_cluster"] = info.feature.map(chimera_clusters(info, t2f, junction_shared)).fillna(".")
     nv = sp = None
     cols = {}
@@ -300,6 +429,9 @@ def main():
         shp["mean_count"] = shp.feature.map(m.mean(axis=1).round(1))
         n_sp = shp.feature.map(n_new)
         shp["new_splices"] = [("." if pd.isna(v) else str(int(v))) for v in n_sp]
+        for c in ("new_junctions", "replaced_exons"):
+            if c in info:
+                shp[c] = shp.feature.map(info.set_index("feature")[c])
         shp["mean_novel_reads"] = shp.feature.map(nv.mean(axis=1).round(1)) if nv is not None else None
         shp["mean_chimera_specific_reads"] = (shp.feature.map(sp.mean(axis=1).round(1)).where(n_sp > 0)
                                               if sp is not None else None)
@@ -320,6 +452,9 @@ def main():
                     shared.setdefault(f, set()).update(fs - {f})
         shp["shares_model_with"] = [",".join(sorted(shared[f])) if f in shared else "."
                                     for f in shp.feature]
+        # the row's transcript model ids (chimera_models.gtf / .bed), for the explorer's search
+        shp["models"] = shp.feature.map(t2f.groupby("feature").target_id.agg(
+            lambda v: ",".join(sorted(set(v))))).where(shp.feature.str.startswith(("CHIM:", "TETX:")))
         shp["chimera_cluster"] = shp.feature.map(info.set_index("feature").chimera_cluster)
         shp["junction_shared_with"] = [",".join(sorted(junction_shared[f])) if junction_shared.get(f)
                                        else "." for f in shp.feature]

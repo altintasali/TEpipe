@@ -181,3 +181,37 @@ def test_novel_reads_counts_only_the_new_part(tmp_path):
     # forward-stranded: the minus-strand read is the other strand's
     assert run("forward") == {"CHIM:a": 2, "CHIM:b": 1, "CHIM:c": 1}
     assert run("reverse") == {"CHIM:a": 1, "CHIM:b": 0, "CHIM:c": 0}
+
+
+def test_new_junction_keys_and_replaced_exons(tmp_path):
+    build(tmp_path)
+    ref = tmp_path / "ref"
+    # the reference BED files (0-based starts): the gene, its exons, the TEs
+    (tmp_path / "genes.bed").write_text(f"chr1\t1000\t3200\t{GENE}\t.\t+\n")
+    (tmp_path / "exons.bed").write_text("".join(f"chr1\t{s}\t{e}\t{GENE}\t.\t+\n" for s, e in GENCODE))
+    (tmp_path / "te.bed").write_text("".join(
+        f"chr1\t{s}\t{s + 100}\t{t}\t.\t+\tB2\tSINE\tB2\n" for t, s in TES.items()))
+    subprocess.run(
+        [sys.executable, str(SCRIPTS / "count_matrix_aggregate.py"),
+         "--targets", str(ref / "targets.tsv"),
+         "--quant", str(tmp_path / "S1.sf"), str(tmp_path / "S2.sf"), "--samples", "S1", "S2",
+         "--models", str(ref / "chimera_models.tsv"), "--candidates", str(tmp_path / "cand.tsv"),
+         "--parts", str(ref / "novel_parts.tsv"), "--model-gtf", str(ref / "chimera_models.gtf"),
+         "--exons", str(tmp_path / "exons.bed"), "--genes-bed", str(tmp_path / "genes.bed"),
+         "--te-bed", str(tmp_path / "te.bed"),
+         "--out", str(tmp_path / "m2.tsv"), "--features", str(tmp_path / "f2.tsv")],
+        check=True, capture_output=True)
+    f = pd.read_csv(tmp_path / "f2.tsv", sep="\t", dtype=str).set_index("feature")
+    chim = f[f.kind == "chimera"]
+    # A4 splices exon 2 (ends 2200) into the TE exon (starts 5001): the intron
+    # 2201-5000, 1-based, as SJ.out.tab writes it
+    assert chim.loc[feat("T4", "te_terminated", "novel", "no"), "new_junctions"] == "chr1:2201-5000:+"
+    for k in chim.new_junctions:
+        assert k == "." or all(re.fullmatch(r"chr1:\d+-\d+:[+-]", x) for x in k.split(","))
+    for v, call in zip(chim.replaced_exons, chim.replaces_gene_exons):
+        # a list only for "yes", "none" only for "no"; "." when the models do
+        # not reproduce the call (A4's exon 3000-3200 lies past the donor:
+        # the rule says yes, the fixture's call says no)
+        assert v == "." or (call == "no" and v == "none") or (
+            call == "yes" and all(re.fullmatch(r"chr1:\d+-\d+", x) for x in v.split(",")))
+    assert chim.loc[feat("T4", "te_terminated", "novel", "no"), "replaced_exons"] == "."

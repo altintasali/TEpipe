@@ -224,14 +224,16 @@ if not m_hidden:
 import json
 order_cols = [pair[0] for pair in json.loads(m_order.group(1))]
 hidden_cols = set(json.loads(m_hidden.group(1)))
-leaked = [c for c in order_cols if c in hidden_cols]
+# Pair score (the pairs' sort key; each line shows its own Score) is the
+# one hidden key, explained in Navigation help; the tie-breaks stay visible
+leaked = [c for c in order_cols[1:] if c in hidden_cols]
 check(not leaked,
-      f"explorer opens sorted on a HIDDEN column index {leaked} -- "
+      f"explorer breaks ties on a HIDDEN column index {leaked} -- "
       f"order={order_cols}, hidden={sorted(hidden_cols)}")
 check(len(order_cols) == 3,
       f"expected exactly 3 sort keys (Pair score, Gene, TE insertion); got {order_cols}")
 m_c = re.search(r'"container":"(.*?)"(?=,")', h, re.DOTALL)
-heads = re.findall(r'<th[^>]*>([^<]+)<\\/th>', m_c.group(1)) if m_c else []
+heads = re.findall(r'<th(?![^>]*tp-band)[^>]*>([^<]+)<\\/th>', m_c.group(1)) if m_c else []
 check(bool(heads) and heads[order_cols[0]] == "Pair score",
       f"explorer must open sorted on Pair score first; got column {order_cols[0]} of {heads}")
 sys.exit(0 if ok else 1)
@@ -254,7 +256,7 @@ if not m:
     print("ERROR: could not find the DT widget's data payload"); sys.exit(1)
 cols = json.loads(m.group(1))
 container = m.group(2)
-headers = re.findall(r'<th[^>]*>([^<]+)<\\/th>', container)
+headers = re.findall(r'<th(?![^>]*tp-band)[^>]*>([^<]+)<\\/th>', container)
 ok = True
 def check(c, msg):
     global ok
@@ -337,7 +339,8 @@ if [ "$FAIL" = 0 ]; then
       || { echo "ERROR: expected 3 lines (2 pairs + 1 TE transcript):"; cat "$T/exp/log_cm"; FAIL=1; }
     for want in '"in matrix"' '"annotated"' '"(no gene)"' 'chr1:1001-2400' 'chr1:2101-9000' \
                 'window.TEPIPE' '"Count matrix"' '"Mean count"' '"Chimera-specific reads"' '"Chimera cluster"' '"Shape locus"' \
-                'One line per shape' 'More details' 'Export: lines shown'; do
+                '"Structure"' '"New junctions"' '"Score"' 'Navigation help' 'T.special' \
+                'One line per shape' 'More details' 'Lines shown' 'tp-band' 'Hide structure'; do
       grep -qF "$want" "$T/exp/out_cm.html" || { echo "ERROR: $want missing from the count-matrix explorer"; FAIL=1; }
     done
   fi

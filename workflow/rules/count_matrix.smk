@@ -313,6 +313,12 @@ rule count_matrix_aggregate:
         quant=expand("results/count_matrix/salmon/{sample}/quant.sf", sample=SAMPLES),
         novel=expand("results/count_matrix/novel_reads/{sample}.tsv", sample=SAMPLES),
         parts=f"{COUNT_MATRIX_REF}/novel_parts.tsv",
+        # replaced_exons: the models' exons, judged on the gene's exons as
+        # the screens judge their calls
+        model_gtf=f"{COUNT_MATRIX_REF}/chimera_models.gtf",
+        exons="results/reference/exons.bed",
+        genes_bed="results/reference/genes.bed",
+        te_bed="results/reference/te.bed",
     output:
         matrix="results/count_matrix/counts_matrix.tsv.gz",
         features="results/count_matrix/features.tsv.gz",
@@ -337,4 +343,6 @@ rule count_matrix_aggregate:
         "--out {output.matrix} --features {output.features} "
         "--out-novel {output.novel} --out-specific {output.specific} --parts {input.parts} "
         "--shape-status {input.shape_status} "
+        "--model-gtf {input.model_gtf} --exons {input.exons} "
+        "--genes-bed {input.genes_bed} --te-bed {input.te_bed} "
         "--out-shapes {output.shapes} > {log} 2>&1"

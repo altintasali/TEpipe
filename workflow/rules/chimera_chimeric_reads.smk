@@ -599,12 +599,22 @@ def _candidates_explorer_shell():
         ]
     else:
         lines.append("printf 'key\\ttotal\\n' > \"$assembly_totals\"")
+    if COUNT_MATRIX_ENABLED:
+        lines.append(
+            "glyphs={resources.tmpdir}/candidates_glyphs.b64",
+        )
+        lines.append(
+            "python3 {input.glyphs_script} --shapes {input.shapes} --targets {input.targets} "
+            "--model-gtf {input.model_gtf} --exons {input.exons} --genes-bed \"$genes_filtered\" "
+            "--te-bed \"$te_filtered\" --out \"$glyphs\""
+        )
     lines.append(
         "Rscript {input.script} "
         "{input.evidence} {input.gene_names} \"$genes_filtered\" \"$te_filtered\" "
         "\"$telocal_totals\" \"$assembly_totals\" "
         "{output} "
-        + ("{input.shapes} " + str(int(config["count_matrix"]["min_samples"])) if COUNT_MATRIX_ENABLED else "- 0")
+        + ("{input.shapes} " + str(int(config["count_matrix"]["min_samples"])) + " \"$glyphs\""
+           if COUNT_MATRIX_ENABLED else "- 0")
         + " > {log} 2>&1"
     )
     return " && ".join(lines)
@@ -650,6 +660,7 @@ rule chimera_candidates_explorer:
         # local modules the script imports -- editing them must re-run this
         gz_io=f"{SCRIPTS_DIR}/gz_io.py",
         totals_script=f"{SCRIPTS_DIR}/chimera_candidates_matrix_totals.py",
+        glyphs_script=f"{SCRIPTS_DIR}/chimera_explorer_glyphs.py",
         # the fonts the page embeds
         fonts=expand("workflow/resources/fonts/{f}.woff2", f=[
             "ibm-plex-sans-latin-400-normal", "ibm-plex-sans-latin-600-normal",
@@ -663,7 +674,11 @@ rule chimera_candidates_explorer:
         **({"assembly_matrix": "results/chimera/assembly/counts_matrix.tsv.gz"}
            if CHIMERA_ASSEMBLY_ENABLED else {}),
         # one line per gene-TE pair, led by its count-matrix shape
-        **({"shapes": "results/count_matrix/candidate_shapes.tsv.gz"}
+        **({"shapes": "results/count_matrix/candidate_shapes.tsv.gz",
+            # the Structure sketches (glyphs_script)
+            "targets": "results/count_matrix/reference/targets.tsv",
+            "model_gtf": "results/count_matrix/reference/chimera_models.gtf",
+            "exons": "results/reference/exons.bed"}
            if COUNT_MATRIX_ENABLED else {}),
     output:
         "results/chimera/candidates_explorer.html",
